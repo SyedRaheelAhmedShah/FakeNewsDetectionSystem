@@ -9,6 +9,7 @@ import { ROUTES } from '../../navigation/routes';
 import type { AuthScreenProps } from '../../navigation/types';
 import { requestPasswordReset } from '../../services/authService';
 import { forgotSchema } from '../../validation/auth';
+import LocalProfileNotice from './LocalProfileNotice';
 
 const INITIAL = { email: '' };
 
@@ -25,10 +26,11 @@ export default function ForgotPasswordScreen({ navigation }: AuthScreenProps<'Fo
   });
 
   return (
-    <AuthLayout title="Forgot password?" subtitle="Development preview: no email will be sent.">
+    <AuthLayout title="Forgot password?" subtitle="No email will be sent — there is no server account. This walks through the local recovery steps on this device.">
+      <LocalProfileNotice />
       <FormField label="Email" kind="email" icon={Mail} placeholder="you@example.com" {...form.bind('email')} />
       {form.submitError ? <Notice tone="error" message={form.submitError} /> : null}
-      <Btn title="Send code" loading={form.isSubmitting} onPress={form.submit} />
+      <Btn title="Continue" loading={form.isSubmitting} onPress={form.submit} />
     </AuthLayout>
   );
 }

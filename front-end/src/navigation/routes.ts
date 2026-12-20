@@ -16,8 +16,17 @@ export const ROUTES: { [K in keyof RootParamList]: K } = {
   ScanResult: 'ScanResult',
   ResultChat: 'ResultChat',
   Learn: 'Learn',
+  Trending: 'Trending',
   Sources: 'Sources',
   About: 'About',
+  Explore: 'Explore',
+  Timeline: 'Timeline',
+  SourceProfile: 'SourceProfile',
+  Topics: 'Topics',
+  Alerts: 'Alerts',
+  Saved: 'Saved',
+  Heatmap: 'Heatmap',
+  ShareIntake: 'ShareIntake',
 };
 
 export const TAB_ROUTES: { [K in keyof MainTabParamList]: K } = {

@@ -14,7 +14,15 @@ import ResetPasswordScreen from '../screens/auth/ResetPasswordScreen';
 import { ResultChatScreen } from '../screens/chat/ChatScreen';
 import ScanResultScreen from '../screens/scanner/ScanResultScreen';
 import LearnScreen from '../screens/learn/LearnScreen';
+import TrendingScreen from '../screens/trending/TrendingScreen';
 import { SourcesScreen, AboutScreen } from '../screens/settings/SettingsScreens';
+import ExploreScreen from '../screens/explore/ExploreScreen';
+import TimelineScreen from '../screens/explore/TimelineScreen';
+import SourceProfileScreen from '../screens/explore/SourceProfileScreen';
+import TopicsAlertsScreen from '../screens/explore/TopicsAlertsScreen';
+import SavedReportsScreen from '../screens/explore/SavedReportsScreen';
+import HeatmapScreen from '../screens/explore/HeatmapScreen';
+import ShareIntakeScreen from '../screens/explore/ShareIntakeScreen';
 import AppShell from './AppShell';
 import { linking } from './linking';
 import { navigationRef } from './navigationRef';
@@ -84,8 +92,24 @@ export default function RootNavigator() {
               <Stack.Screen name={ROUTES.ScanResult} component={ScanResultScreen} />
               <Stack.Screen name={ROUTES.ResultChat} component={ResultChatScreen} />
               <Stack.Screen name={ROUTES.Learn} component={LearnScreen} />
+              {/* Stack screen (not a tab): reachable from Home / deep link vericheck://trending. */}
+              <Stack.Screen name={ROUTES.Trending} component={TrendingScreen} options={{ title: 'Trending' }} />
               <Stack.Screen name={ROUTES.Sources} component={SourcesScreen} />
               <Stack.Screen name={ROUTES.About} component={AboutScreen} />
+              <Stack.Screen name={ROUTES.Explore} component={ExploreScreen} options={{ title: 'Explore' }} />
+              <Stack.Screen name={ROUTES.Timeline} options={{ title: 'Claim timeline' }}>
+                {({ route }) => <TimelineScreen resultId={route.params.resultId} />}
+              </Stack.Screen>
+              <Stack.Screen name={ROUTES.SourceProfile} options={{ title: 'Source profile' }}>
+                {({ route }) => <SourceProfileScreen domain={route.params.domain} />}
+              </Stack.Screen>
+              <Stack.Screen name={ROUTES.Topics} component={TopicsAlertsScreen} options={{ title: 'Topics & alerts' }} />
+              <Stack.Screen name={ROUTES.Alerts} component={TopicsAlertsScreen} options={{ title: 'Alerts' }} />
+              <Stack.Screen name={ROUTES.Saved} component={SavedReportsScreen} options={{ title: 'Saved reports' }} />
+              <Stack.Screen name={ROUTES.Heatmap} component={HeatmapScreen} options={{ title: 'Misinformation heatmap' }} />
+              <Stack.Screen name={ROUTES.ShareIntake} options={{ title: 'Verify shared content' }}>
+                {({ route }) => <ShareIntakeScreen sharedText={route.params?.sharedText} />}
+              </Stack.Screen>
             </Stack.Group>
           </>
         )}

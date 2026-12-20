@@ -1,24 +1,70 @@
-import { brandColors, dimension, font, radius } from '../../theme/tokens';
 import React from 'react';
-import { Text, View } from 'react-native';
+import {
+  Bookmark,
+  CircleHelp,
+  Menu,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldQuestion,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { brandColors, dimension, tokens } from '../../theme/tokens';
+import type { EvidenceRelation, Verdict } from '../../types';
 
-// Small outline icons drawn with Views so no icon/SVG library is required.
-export const MenuIcon = ({ color = '#fff' }: { color?: string }) => (
-  <View style={{ gap: 4.5 }}>
-    {[0, 1, 2].map(i => <View key={i} style={{ width: dimension(20), height: 2.5, borderRadius: radius(2), backgroundColor: color }} />)}
-  </View>
+/**
+ * Icon set backed by lucide-react-native (already a dependency). The original
+ * MenuIcon / BookmarkIcon / ShieldCheckIcon exports keep their names and
+ * `color` prop so existing callers are untouched; verdict/relation icons are
+ * additive.
+ */
+
+export const MenuIcon = ({ color = '#fff', size }: { color?: string; size?: number }) => (
+  <Menu color={color} size={size ?? dimension(22)} strokeWidth={tokens.stroke.regular} />
 );
 
-export const BookmarkIcon = ({ color = brandColors.pale }: { color?: string }) => (
-  <View style={{ width: dimension(14), height: dimension(18) }}>
-    <View style={{ width: dimension(14), height: dimension(18), borderWidth: 2, borderBottomWidth: 0, borderColor: color, borderTopLeftRadius: radius(3), borderTopRightRadius: radius(3) }} />
-    <View style={{ position: 'absolute', left: 3.5, top: 14.5, width: dimension(7), height: dimension(7), borderTopWidth: 2, borderLeftWidth: 2, borderColor: color, transform: [{ rotate: '45deg' }] }} />
-  </View>
+export const BookmarkIcon = ({
+  color = brandColors.pale,
+  size,
+  filled,
+}: {
+  color?: string;
+  size?: number;
+  filled?: boolean;
+}) => (
+  <Bookmark
+    color={color}
+    size={size ?? dimension(20)}
+    strokeWidth={tokens.stroke.regular}
+    fill={filled ? color : 'transparent'}
+  />
 );
 
-export const ShieldCheckIcon = ({ color = '#fff' }: { color?: string }) => (
-  <View style={{ width: dimension(18), height: dimension(20), alignItems: 'center', justifyContent: 'center' }}>
-    <View style={{ position: 'absolute', width: dimension(18), height: dimension(20), borderWidth: 2, borderColor: color, borderTopLeftRadius: radius(4), borderTopRightRadius: radius(4), borderBottomLeftRadius: radius(9), borderBottomRightRadius: radius(9) }} />
-    <Text style={{ color, fontSize: font(11), fontWeight: '900', marginTop: -1 }}>✓</Text>
-  </View>
+export const ShieldCheckIcon = ({ color = '#fff', size }: { color?: string; size?: number }) => (
+  <ShieldCheck color={color} size={size ?? dimension(20)} strokeWidth={tokens.stroke.regular} />
 );
+
+const VERDICT_ICONS: Record<Verdict, LucideIcon> = {
+  'Likely Real': ShieldCheck,
+  Verified: ShieldCheck,
+  'Likely False': ShieldAlert,
+  Misleading: TriangleAlert,
+  Unverified: ShieldQuestion,
+};
+
+/** Shield-family icon per verdict; colour is supplied by the caller/theme. */
+export const VerdictIcon = ({
+  verdict,
+  color,
+  size = tokens.size.iconLarge,
+}: {
+  verdict: Verdict;
+  color: string;
+  size?: number;
+}) => {
+  const Icon = VERDICT_ICONS[verdict] ?? CircleHelp;
+  return <Icon color={color} size={size} strokeWidth={tokens.stroke.active} />;
+};
+
+export const relationIconName = (r: EvidenceRelation): LucideIcon =>
+  r === 'SUPPORTS' ? ShieldCheck : r === 'CONTRADICTS' ? ShieldAlert : CircleHelp;

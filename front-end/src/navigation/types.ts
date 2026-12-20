@@ -32,8 +32,17 @@ export type RootParamList = AuthParamList & {
   ResultChat: { resultId: string };
   ScanResult: { resultId: string };
   Learn: undefined;
+  Trending: undefined;
   Sources: undefined;
   About: undefined;
+  Explore: undefined;
+  Timeline: { resultId: string };
+  SourceProfile: { domain: string };
+  Topics: undefined;
+  Alerts: undefined;
+  Saved: undefined;
+  Heatmap: undefined;
+  ShareIntake: { sharedText?: string } | undefined;
 };
 
 /** Props for any screen registered on the root stack. */

@@ -5,7 +5,7 @@ import FormField from '../../components/form/FormField';
 import PasswordStrength from '../../components/form/PasswordStrength';
 import { Btn } from '../../components/common/ui';
 import { Notice } from '../../components/common/sections';
-import { USE_MOCK } from '../../config';
+import LocalProfileNotice from './LocalProfileNotice';
 import { appConfig } from '../../config/app';
 import { useForm } from '../../hooks/useForm';
 import { ROUTES } from '../../navigation/routes';
@@ -38,16 +38,13 @@ export default function SignupScreen({ navigation }: AuthScreenProps<'Signup'>) 
       }
       await rememberLoginEmail(email.trim());
       dispatch(setRememberedEmail(email.trim()));
-      if (!USE_MOCK) {
-        navigation.navigate(ROUTES.Login);
-        return;
-      }
-      navigation.navigate(ROUTES.OTP, { email: email.trim(), purpose: 'signup', name: name.trim() });
+navigation.navigate(ROUTES.OTP, { email: email.trim(), purpose: 'signup', name: name.trim() });
     },
   });
 
   return (
-    <AuthLayout title="Create your account" subtitle="Join VeriCheck and start fact-checking.">
+    <AuthLayout title="Create your account" subtitle="Create a local profile on this device and start fact-checking.">
+      <LocalProfileNotice />
       <FormField label="Full name" kind="name" icon={User} placeholder="Alex Rivera" maxLength={appConfig.limits.nameMax} {...form.bind('name')} />
       <FormField label="Email" kind="username" icon={Mail} placeholder="you@example.com" {...form.bind('email')} />
       <FormField
@@ -61,7 +58,7 @@ export default function SignupScreen({ navigation }: AuthScreenProps<'Signup'>) 
       />
       <FormField label="Confirm password" kind="newPassword" icon={Lock} placeholder="Repeat password" maxLength={appConfig.limits.passwordMax} {...form.bind('confirm')} />
       {form.submitError ? <Notice tone="error" message={form.submitError} /> : null}
-      <Btn title="Sign up" loading={form.isSubmitting} onPress={form.submit} />
+      <Btn title="Create local profile" loading={form.isSubmitting} onPress={form.submit} />
     </AuthLayout>
   );
 }

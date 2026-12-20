@@ -1,5 +1,8 @@
 import { Alert } from 'react-native';
-import { USE_MOCK } from '../config';
+import {
+  BACKEND_URL_STORAGE_KEY, getApiBaseUrl, loadPersistedApiBaseUrl,
+  setApiBaseUrl, validateApiBaseUrl,
+} from '../config';
 import { appConfig } from '../config/app';
 import { DEFAULT_WEIGHTS, LANGUAGES } from '../constants';
 import { getStorage } from './sessionStorage';
@@ -11,8 +14,9 @@ import { restorePreferences, DEFAULT_NOTIFICATION_PREFS } from '../store/slices/
 import type { NotificationKey } from '../store/slices/settingsSlice';
 import { fetchReports } from './reportDatabase';
 import type { Analysis, Weights } from '../types';
+import { DISCUSS_LANGUAGES, RADIUS_OPTIONS_KM } from '../types/discuss';
+import type { DiscussLanguage, RadiusKm } from '../types/discuss';
 import type { Message } from './chatService';
-import { getHttpStatus } from '../utils/errors';
 
 const PREF = '@vericheck/preferences/v1';
 const historyKey = (email: string) => '@vericheck/history/v1/' + encodeURIComponent(email.trim().toLowerCase());
@@ -79,6 +83,14 @@ function parseWeights(value: unknown): Weights {
 export async function loadPreferences() {
   const storage = await getStorage();
   const p = parseObject(await storage.getItem(PREF));
+  // Backend URL: dedicated persisted override wins; fall back to the copy in
+  // preferences, then the generated default. Applied before first request.
+  let backendUrl = await loadPersistedApiBaseUrl();
+  const hasDedicatedOverride = !!(await storage.getItem(BACKEND_URL_STORAGE_KEY));
+  if (!hasDedicatedOverride && text(p.backendUrl) && p.backendUrl !== backendUrl) {
+    const fromPrefs = validateApiBaseUrl(p.backendUrl);
+    if (fromPrefs.ok) backendUrl = await setApiBaseUrl(fromPrefs.url);
+  }
   store.dispatch(restorePreferences({
     theme: choose(p.theme, appConfig.themes, 'light'),
     language: choose(p.language, LANGUAGES.map(l => l.code), 'en'),
@@ -88,6 +100,15 @@ export async function loadPreferences() {
     homeCategory: choose(p.homeCategory, appConfig.categories, 'All'),
     notificationPrefs: parseNotificationPrefs(p.notificationPrefs),
     weights: parseWeights(p.weights),
+    backendUrl,
+    chatLanguage: choose<DiscussLanguage>(p.chatLanguage, DISCUSS_LANGUAGES.map(l => l.code), 'auto'),
+    defaultRadiusKm: (RADIUS_OPTIONS_KM as readonly number[]).includes(p.defaultRadiusKm as number)
+      ? (p.defaultRadiusKm as RadiusKm)
+      : 10,
+    translationMode: p.translationMode === 'auto' ? 'auto' : 'manual',
+    followedReportIds: Array.isArray(p.followedReportIds)
+      ? p.followedReportIds.filter((id): id is string => safeId(id)).slice(0, 100)
+      : [],
   }));
 }
 export async function clearStoredHistory(email: string) {
@@ -99,14 +120,25 @@ export async function clearStoredHistory(email: string) {
   pending = task.catch(() => {});
   await task;
 }
+
+/** Light structural check of a cached backend report (adapter output). */
+function validReport(v: unknown): boolean {
+  return record(v) && safeId(v.verificationId)
+    && ['LIKELY_REAL', 'LIKELY_FALSE', 'UNVERIFIED'].includes(String(v.verdict))
+    && Array.isArray(v.evidence) && Array.isArray(v.claims)
+    && record(v.model) && text(v.explanation);
+}
 function validAnalysis(v: unknown): v is Analysis {
   return record(v) && safeId(v.id) && text(v.text) && finite(v.ts) && finite(v.score)
     && ['demo', 'classified', 'verified', 'insufficient-evidence'].includes(String(v.status))
-    && ['Verified', 'Likely False', 'Misleading', 'Unverified'].includes(String(v.verdict))
+    // 'Likely Real' is the real backend verdict; Verified/Misleading are legacy.
+    && ['Likely Real', 'Likely False', 'Unverified', 'Verified', 'Misleading'].includes(String(v.verdict))
     && (v.confidence === null || finite(v.confidence)) && text(v.explanation)
     && stringList(v.phrases) && Array.isArray(v.sources)
-    && v.sources.every(s => record(s) && text(s.title) && text(s.note) && text(s.url) && /^https:\/\//i.test(s.url))
-    && record(v.signals) && finite(v.signals.clickbait)
+    && v.sources.every(s => record(s) && text(s.title) && text(s.note) && text(s.url) && /^https?:\/\//i.test(s.url))
+    && record(v.signals)
+    && (v.report == null || validReport(v.report))
+    && (v.inputKind == null || ['text', 'url', 'file'].includes(String(v.inputKind)))
     && (v.modelPredictions == null || Array.isArray(v.modelPredictions) && v.modelPredictions.every(m => record(m) && text(m.name) && text(m.status) && (m.prediction == null || text(m.prediction))))
     && (v.transformerPredictions == null || Array.isArray(v.transformerPredictions) && v.transformerPredictions.every(m => record(m) && text(m.name) && text(m.kind) && (m.probability == null || finite(m.probability)) && (m.prediction == null || text(m.prediction)) && (m.reason == null || text(m.reason))))
     && (v.agentTrace == null || Array.isArray(v.agentTrace) && v.agentTrace.every(m => record(m) && text(m.agent) && text(m.status)))
@@ -114,12 +146,32 @@ function validAnalysis(v: unknown): v is Analysis {
     && (v.modelTerms == null || Array.isArray(v.modelTerms) && v.modelTerms.every(m => record(m) && text(m.term) && finite(m.weight)))
     && (v.attachment == null || record(v.attachment) && text(v.attachment.name));
 }
+/** Fill legacy signal fields a cached record may lack (0 = not measured). */
+function normalizeAnalysis(item: Analysis): Analysis {
+  const s = item.signals as Partial<Analysis['signals']> | undefined;
+  return {
+    ...item,
+    signals: {
+      source: finite(s?.source) ? s.source : 0,
+      factdb: finite(s?.factdb) ? s.factdb : 0,
+      linguistic: finite(s?.linguistic) ? s.linguistic : 0,
+      clickbait: finite(s?.clickbait) ? s.clickbait : 0,
+    },
+  };
+}
 const unique = (items: Analysis[]) => Array.from(new Map(items.map(item => [item.id, item])).values());
 function validMessage(v: unknown): v is Message {
   return record(v) && safeId(v.id) && safeId(v.conversationId) && text(v.text) && finite(v.ts)
     && (v.role === 'user' || v.role === 'assistant') && (v.resultId == null || safeId(v.resultId));
 }
 
+/**
+ * Merge backend history summaries with the local cache. A cached full report
+ * (with .report) wins over its summary; local demo/legacy records are kept;
+ * cached full reports beyond the backend list limit stay available offline.
+ * Backend failure (offline, wrong URL, ...) never blocks login — there is no
+ * auth, so no 401 handling — the local cache is used and a warning logged.
+ */
 export async function loadHistory(email: string) {
   await pending;
   const storage = await getStorage();
@@ -127,16 +179,20 @@ export async function loadHistory(email: string) {
     storage.getItem(historyKey(email)), storage.getItem(chatKey(email)), storage.getItem(draftStorageKey(email)),
   ]);
   const history = parseObject(rawHistory), savedChat = parseObject(rawChat), drafts = parseObject(rawDraft);
-  let items = unique(Array.isArray(history.items) ? history.items.filter(validAnalysis) : []);
-  // A successful fetch is authoritative for server reports. Locally created
-  // records have no researchStatus and remain available alongside server reports.
+  let items = unique((Array.isArray(history.items) ? history.items.filter(validAnalysis) : []).map(normalizeAnalysis));
   try {
-    const remote = unique((await fetchReports(email)).filter(validAnalysis));
-    const ids = new Set(remote.map(i => i.id));
-    items = [...remote, ...items.filter(i => !ids.has(i.id) && !i.researchStatus)];
-  } catch (e) {
-    if (!USE_MOCK && getHttpStatus(e) === 401) throw e;
-    console.warn('Server history unavailable; using local cache');
+    const remote = unique((await fetchReports(email)).filter(validAnalysis).map(normalizeAnalysis));
+    const localById = new Map(items.map(i => [i.id, i]));
+    const remoteIds = new Set(remote.map(i => i.id));
+    items = [
+      ...remote.map(summary => {
+        const cached = localById.get(summary.id);
+        return cached?.report ? cached : summary;
+      }),
+      ...items.filter(i => !remoteIds.has(i.id)),
+    ].sort((a, b) => b.ts - a.ts);
+  } catch {
+    console.warn('Backend history unavailable; using local cache. Check the backend URL in Settings.');
   }
   const ids = new Set(items.map(i => i.id));
   const bookmarkIds = [...new Set(Array.isArray(history.bookmarkIds) ? history.bookmarkIds.filter((id): id is string => safeId(id) && ids.has(id)) : [])];
@@ -169,10 +225,20 @@ export function startPersistence() {
     prev = next;
     if (!next.auth.hydrated) return;
     const s = next.settings, o = old.settings;
-    const { theme, language, notifications, city, autoVerify, notificationPrefs, weights, homeCategory } = s;
+    const { theme, language, notifications, city, autoVerify, notificationPrefs, weights, homeCategory, backendUrl, chatLanguage, defaultRadiusKm, translationMode, followedReportIds } = s;
     if (!old.auth.hydrated || theme !== o.theme || language !== o.language || notifications !== o.notifications || city !== o.city
-      || autoVerify !== o.autoVerify || notificationPrefs !== o.notificationPrefs || weights !== o.weights || homeCategory !== o.homeCategory) {
-      enqueue(PREF, { theme, language, notifications, city, autoVerify, notificationPrefs, weights, homeCategory });
+      || autoVerify !== o.autoVerify || notificationPrefs !== o.notificationPrefs || weights !== o.weights
+      || homeCategory !== o.homeCategory || backendUrl !== o.backendUrl
+      || chatLanguage !== o.chatLanguage || defaultRadiusKm !== o.defaultRadiusKm
+      || translationMode !== o.translationMode || followedReportIds !== o.followedReportIds) {
+      enqueue(PREF, { theme, language, notifications, city, autoVerify, notificationPrefs, weights, homeCategory, backendUrl, chatLanguage, defaultRadiusKm, translationMode, followedReportIds });
+    }
+    // Keep the HTTP client's base URL in sync if only the store was updated
+    // (Settings should call setApiBaseUrl itself for validation feedback).
+    if (backendUrl !== o.backendUrl && backendUrl !== getApiBaseUrl()) {
+      setApiBaseUrl(backendUrl).catch(() => {
+        console.warn('Stored backend URL is invalid; keeping the previous address.');
+      });
     }
     const email = next.auth.user?.email;
     if (!email || !next.auth.isLoggedIn) return;

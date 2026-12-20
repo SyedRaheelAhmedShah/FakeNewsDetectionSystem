@@ -5,7 +5,7 @@ import FormField from '../../components/form/FormField';
 import PasswordStrength from '../../components/form/PasswordStrength';
 import { Btn } from '../../components/common/ui';
 import { Notice } from '../../components/common/sections';
-import { USE_MOCK } from '../../config';
+import LocalProfileNotice from './LocalProfileNotice';
 import { appConfig } from '../../config/app';
 import { useForm } from '../../hooks/useForm';
 import type { AuthScreenProps } from '../../navigation/types';
@@ -16,7 +16,8 @@ const INITIAL = { password: '', confirm: '' };
 export default function ResetPasswordScreen({ navigation }: AuthScreenProps<'ResetPassword'>) {
   const [done, setDone] = useState(false);
 
-  // Preview only: no backend call exists yet, so completing the form just shows the demo result.
+  // Local profile only: there is no server password to change, so completing
+  // the form honestly reports that nothing was changed remotely.
   const form = useForm({
     initialValues: INITIAL,
     schema: resetSchema,
@@ -27,10 +28,11 @@ export default function ResetPasswordScreen({ navigation }: AuthScreenProps<'Res
   });
 
   return (
-    <AuthLayout title="Reset password" subtitle="Preview only — no real password is changed.">
+    <AuthLayout title="Reset password" subtitle="Local profile only — no server password exists to change.">
+      <LocalProfileNotice />
       {done ? (
         <>
-          <Notice tone="info" message="Demo flow completed. No account password was changed." />
+          <Notice tone="info" message="No server password was changed, because the backend has no auth yet. Sign in with your local profile, or create a new local profile if you cannot access it." />
           <Btn title="Return to login" onPress={() => navigation.popToTop()} />
         </>
       ) : (
@@ -44,7 +46,7 @@ export default function ResetPasswordScreen({ navigation }: AuthScreenProps<'Res
             {...form.bind('password')}
           />
           <FormField label="Confirm password" kind="newPassword" icon={Lock} maxLength={appConfig.limits.passwordMax} {...form.bind('confirm')} />
-          <Btn title="Complete preview" disabled={!USE_MOCK} onPress={form.submit} />
+          <Btn title="Finish" loading={form.isSubmitting} onPress={form.submit} />
         </>
       )}
     </AuthLayout>

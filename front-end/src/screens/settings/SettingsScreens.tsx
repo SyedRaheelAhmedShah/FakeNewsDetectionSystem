@@ -21,7 +21,15 @@ import type {
 import { appConfig } from '../../config/app';
 import { brandColors, space } from '../../theme/tokens';
 import { useTheme } from '../../theme';
-import { USE_MOCK } from '../../config';
+import {
+  DEFAULT_API_BASE_URL,
+  getApiBaseUrl,
+  loadPersistedApiBaseUrl,
+  setApiBaseUrl,
+  validateApiBaseUrl,
+} from '../../config';
+import { clearHistory } from '../../store/slices/historySlice';
+import { getHealth } from '../../services/backend';
 import { saveSession } from '../../services/sessionStorage';
 import { useResponsive } from '../../utils/responsive';
 import type { RootParamList } from '../../navigation/types';
@@ -42,7 +50,12 @@ import {
   setTheme,
   setNotifications,
   setNotificationPref,
+  setBackendUrl,
+  setChatLanguage,
+  setDefaultRadiusKm,
+  setTranslationMode,
 } from '../../store/slices/settingsSlice';
+import { DISCUSS_LANGUAGES, RADIUS_OPTIONS_KM } from '../../types/discuss';
 import type { NotificationKey } from '../../store/slices/settingsSlice';
 import { logout, updateUserName } from '../../store/slices/authSlice';
 import { clearSession } from '../../services/sessionStorage';
@@ -54,27 +67,13 @@ import { baseApi } from '../../store/api/baseApi';
 import { useT } from '../../hooks/useT';
 type Translate = ReturnType<typeof useT>;
 
-type AckResponse = { ok: boolean };
-type NameRequest = { name: string };
-type PasswordRequest = { currentPassword: string; newPassword: string };
-
-const accountApi = baseApi.injectEndpoints({
-  endpoints: build => ({
-    updateName: build.mutation<AckResponse, NameRequest>({
-      query: body => ({ url: '/account/name', method: 'PATCH', body }),
-    }),
-    changePassword: build.mutation<AckResponse, PasswordRequest>({
-      query: body => ({ url: '/account/password', method: 'POST', body }),
-    }),
-  }),
-});
-
-const { useUpdateNameMutation, useChangePasswordMutation } = accountApi;
-
 type SectionKind =
   | 'account'
+  | 'backend'
   | 'notifications'
   | 'language'
+  | 'discuss'
+  | 'data'
   | 'permissions'
   | 'about';
 
@@ -83,13 +82,16 @@ type SectionMeta = { key: SectionKind; title: string };
 type ProfileSection = SectionListData<ProfileItem, SectionMeta>;
 
 const SECTIONS: readonly ProfileSection[] = [
-  { key: 'account', title: 'Your information', data: [{ id: 'account' }] },
+  { key: 'account', title: 'Local profile', data: [{ id: 'account' }] },
+  { key: 'backend', title: 'Backend server', data: [{ id: 'backend' }] },
   {
     key: 'notifications',
     title: 'Notifications',
     data: [{ id: 'notifications' }],
   },
   { key: 'language', title: 'Language & appearance', data: [{ id: 'language' }] },
+  { key: 'discuss', title: 'Discuss & nearby', data: [{ id: 'discuss' }] },
+  { key: 'data', title: 'Your data', data: [{ id: 'data' }] },
   { key: 'permissions', title: 'Permissions', data: [{ id: 'permissions' }] },
   { key: 'about', title: 'About', data: [{ id: 'about' }] },
 ];
@@ -136,7 +138,6 @@ const INITIAL_PERMISSIONS: Record<PermissionId, PermissionState> = {
 const AVATAR_SIZE = 56;
 const MIN_NAME_LENGTH = 2;
 const MAX_NAME_LENGTH = 50;
-const MIN_PASSWORD_LENGTH = 8;
 
 function getInitials(name?: string | null, email?: string | null): string {
   const source = name?.trim() || email?.trim() || '';
@@ -145,14 +146,6 @@ function getInitials(name?: string | null, email?: string | null): string {
   const first = parts[0]?.charAt(0) ?? '';
   const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
   return (first + last).toUpperCase() || '?';
-}
-
-function getErrorStatus(error: unknown): number | undefined {
-  if (typeof error === 'object' && error !== null && 'status' in error) {
-    const status = (error as { status: unknown }).status;
-    return typeof status === 'number' ? status : undefined;
-  }
-  return undefined;
 }
 
 function validateName(value: string, current: string): string | null {
@@ -166,23 +159,6 @@ function validateName(value: string, current: string): string | null {
     return 'Enter a different name to save.';
   }
   return null;
-}
-
-type PasswordForm = { current: string; next: string; confirm: string };
-type PasswordErrors = Partial<Record<keyof PasswordForm, string>>;
-
-function validatePassword(form: PasswordForm): PasswordErrors {
-  const errors: PasswordErrors = {};
-  if (!form.current) errors.current = 'Enter your current password.';
-  if (form.next.length < MIN_PASSWORD_LENGTH) {
-    errors.next = 'Use at least 8 characters.';
-  } else if (!/[A-Za-z]/.test(form.next) || !/\d/.test(form.next)) {
-    errors.next = 'Include at least one letter and one number.';
-  } else if (form.next === form.current) {
-    errors.next = 'New password must differ from the current one.';
-  }
-  if (form.confirm !== form.next) errors.confirm = 'Passwords do not match.';
-  return errors;
 }
 
 async function readPermission(id: PermissionId): Promise<PermissionState> {
@@ -414,6 +390,7 @@ function ProfileHeader() {
         <View style={styles.details}>
           <Body>{user?.name?.trim() || t('Guest')}</Body>
           <Body muted>{user?.email?.trim() || t('No email on file')}</Body>
+          <Body muted>{t('Local profile — stored on this device only')}</Body>
         </View>
       </Row>
       <Divider />
@@ -433,7 +410,6 @@ function ChangeNameForm({ disabled }: DisabledProps) {
   const dispatch = useAppDispatch();
   const user = useAppSelector(s => s.auth.user);
   const currentName = user?.name ?? '';
-  const [updateName, { isLoading }] = useUpdateNameMutation();
   const [name, setName] = useState(currentName);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -446,7 +422,7 @@ function ChangeNameForm({ disabled }: DisabledProps) {
   };
 
   const submit = async () => {
-    if (saving || isLoading || disabled || !user) return;
+    if (saving || disabled || !user) return;
     const trimmed = name.trim();
     const problem = validateName(trimmed, currentName);
     if (problem) {
@@ -456,14 +432,14 @@ function ChangeNameForm({ disabled }: DisabledProps) {
     const generation = store.getState().auth.sessionGeneration;
     setSaving(true);
     try {
-      if (USE_MOCK) {
-        await saveSession({ ...user, name: trimmed });
-      } else {
-        const response = await updateName({ name: trimmed }).unwrap();
-        if (!response?.ok) throw new Error('Name update not confirmed.');
-        if (store.getState().auth.sessionGeneration !== generation) return;
-        const saved = await saveSession({ ...user, name: trimmed });
-        if (!saved) Alert.alert(t('Name updated'), t('Secure session could not be refreshed. Sign in again after restarting.'));
+      // Local profile only: the name is saved on this device, never sent
+      // to the verification backend (which has no accounts).
+      const saved = await saveSession({ ...user, name: trimmed });
+      if (!saved) {
+        Alert.alert(
+          t('Name updated for this session'),
+          t('Secure device storage is unavailable, so the name may not survive a restart.'),
+        );
       }
       if (store.getState().auth.sessionGeneration !== generation) return;
       dispatch(updateUserName(trimmed));
@@ -487,7 +463,7 @@ function ChangeNameForm({ disabled }: DisabledProps) {
         value={name}
         onChangeText={onChange}
         error={error}
-        editable={!disabled && !saving && !isLoading}
+        editable={!disabled && !saving}
         autoComplete="name"
       />
       <Feedback feedback={feedback} />
@@ -495,98 +471,7 @@ function ChangeNameForm({ disabled }: DisabledProps) {
         title={t('Save name')}
         variant="secondary"
         disabled={disabled}
-        loading={saving || isLoading}
-        onPress={submit}
-      />
-    </View>
-  );
-}
-
-const EMPTY_PASSWORD_FORM: PasswordForm = { current: '', next: '', confirm: '' };
-
-function ChangePasswordForm({ disabled }: DisabledProps) {
-  const t = useT();
-  const [changePassword, { isLoading }] = useChangePasswordMutation();
-  const [form, setForm] = useState<PasswordForm>(EMPTY_PASSWORD_FORM);
-  const [errors, setErrors] = useState<PasswordErrors>({});
-  const [feedback, setFeedback] = useState<FeedbackState>(null);
-
-  const update = (key: keyof PasswordForm) => (value: string) => {
-    setForm(prev => ({ ...prev, [key]: value }));
-    setErrors(prev => ({ ...prev, [key]: undefined }));
-    setFeedback(null);
-  };
-
-  const submit = async () => {
-    if (isLoading || disabled || USE_MOCK) return;
-    const found = validatePassword(form);
-    if (Object.keys(found).length > 0) {
-      setErrors(found);
-      return;
-    }
-    try {
-      const response = await changePassword({
-        currentPassword: form.current,
-        newPassword: form.next,
-      }).unwrap();
-      if (!response?.ok) throw new Error('Password change not confirmed.');
-      setForm(EMPTY_PASSWORD_FORM);
-      setErrors({});
-      setFeedback({ kind: 'success', message: t('Password updated.') });
-    } catch (e) {
-      const status = getErrorStatus(e);
-      const wrongCurrent = status === 400;
-      setFeedback({
-        kind: 'error',
-        message: t(
-          wrongCurrent
-            ? 'Current password is incorrect.'
-            : status === 401 || status === 403
-              ? 'Session expired or access denied. Sign in again.'
-              : 'Could not change your password. Try again.',
-        ),
-      });
-    }
-  };
-
-  const editable = !disabled && !isLoading;
-
-  return (
-    <View style={styles.group}>
-      <Body>{t('Change password')}</Body>
-      <Field
-        label={t('Current password')}
-        value={form.current}
-        onChangeText={update('current')}
-        error={errors.current ? t(errors.current) : undefined}
-        secure
-        editable={editable}
-        autoComplete="current-password"
-      />
-      <Field
-        label={t('New password')}
-        value={form.next}
-        onChangeText={update('next')}
-        error={errors.next ? t(errors.next) : undefined}
-        secure
-        editable={editable}
-        autoComplete="new-password"
-      />
-      <Field
-        label={t('Confirm new password')}
-        value={form.confirm}
-        onChangeText={update('confirm')}
-        error={errors.confirm ? t(errors.confirm) : undefined}
-        secure
-        editable={editable}
-        autoComplete="new-password"
-      />
-      <Feedback feedback={feedback} />
-      <Btn
-        title={t('Update password')}
-        variant="secondary"
-        disabled={disabled}
-        loading={isLoading}
+        loading={saving}
         onPress={submit}
       />
     </View>
@@ -602,12 +487,16 @@ function AccountSection({ disabled }: DisabledProps) {
       <View style={styles.group}>
         <Body muted>{t('Email')}</Body>
         <Body>{email || t('No email on file')}</Body>
-        <Body muted>{t('Your email cannot be changed here.')}</Body>
+        <Body muted>
+          {t('Local profile mode: this account is stored on this device only — the backend has no auth yet. Your email cannot be changed here.')}
+        </Body>
       </View>
       <Divider />
       <ChangeNameForm disabled={disabled} />
       <Divider />
-      {USE_MOCK ? <Body muted>{t('Password changes are unavailable in development preview.')}</Body> : <ChangePasswordForm disabled={disabled} />}
+      <Body muted>
+        {t('Password changes are not available: there is no server account or server password. If you cannot access this local profile, create a new one from the sign-in screen.')}
+      </Body>
     </Card>
   );
 }
@@ -656,6 +545,63 @@ function NotificationsSection({ disabled }: DisabledProps) {
             </Row>
           </React.Fragment>
         ))}
+      </View>
+    </Card>
+  );
+}
+
+
+function DiscussSection({ disabled }: DisabledProps) {
+  const t = useT();
+  const dispatch = useAppDispatch();
+  const chatLanguage = useAppSelector(s => s.settings.chatLanguage);
+  const defaultRadiusKm = useAppSelector(s => s.settings.defaultRadiusKm);
+  const translationMode = useAppSelector(s => s.settings.translationMode);
+
+  return (
+    <Card>
+      <View style={styles.group} pointerEvents={disabled ? 'none' : 'auto'}>
+        <Body muted>{t('AI chat language')}</Body>
+        <PillRow>
+          {DISCUSS_LANGUAGES.map(option => (
+            <Pill
+              key={option.code}
+              label={option.code === 'auto' ? 'Auto-detect' : option.nativeLabel}
+              selected={chatLanguage === option.code}
+              onPress={() => dispatch(setChatLanguage(option.code))}
+            />
+          ))}
+        </PillRow>
+        <Body muted>
+          {t('Auto-detect replies in the language you write in — English, Urdu, Roman Urdu, Spanish and more.')}
+        </Body>
+        <Body muted>{t('Default nearby radius')}</Body>
+        <PillRow>
+          {RADIUS_OPTIONS_KM.map(option => (
+            <Pill
+              key={option}
+              label={`${option} km`}
+              selected={defaultRadiusKm === option}
+              onPress={() => dispatch(setDefaultRadiusKm(option))}
+            />
+          ))}
+        </PillRow>
+        <Body muted>{t('Comment translation')}</Body>
+        <PillRow>
+          <Pill
+            label="On tap"
+            selected={translationMode === 'manual'}
+            onPress={() => dispatch(setTranslationMode('manual'))}
+          />
+          <Pill
+            label="Automatic"
+            selected={translationMode === 'auto'}
+            onPress={() => dispatch(setTranslationMode('auto'))}
+          />
+        </PillRow>
+        <Body muted>
+          {t('Location privacy: Nearby uses only an approximate area, rounded to about 1 km. Other people see an approximate distance like "~3 km away" — never your exact location. Location is requested only when you open the Nearby tab.')}
+        </Body>
       </View>
     </Card>
   );
@@ -779,7 +725,7 @@ function AboutSection({ disabled }: DisabledProps) {
         </Row>
         <Body muted>
           {t(
-            'Development preview. AI verification is not a final determination of truth. Check important information against reliable sources.',
+            'Evidence-first verification: reliable retrieved evidence outweighs ML writing-style scores, and weak evidence means Unverified. Check important information against the linked sources.',
           )}
         </Body>
       </View>
@@ -794,6 +740,12 @@ function AboutSection({ disabled }: DisabledProps) {
         label={t('Trusted sources')}
         disabled={disabled}
         onPress={() => nav.navigate('Sources')}
+      />
+      <Divider />
+      <NavRow
+        label={t('About VeriCheck')}
+        disabled={disabled}
+        onPress={() => nav.navigate('About')}
       />
     </Card>
   );
@@ -811,7 +763,7 @@ function ListFooter({ busy, onLogout }: ListFooterProps) {
     <View style={styles.footer}>
       <Body muted>
         {t(
-          'Reports, drafts and preferences are stored locally. Session tokens use secure storage. Password suggestions come from your device password manager.',
+          'Your local profile, reports, drafts and preferences are stored on this device. Verification requests go to the backend server configured above; provider API keys live only on that server, never in this app.',
         )}
       </Body>
       <Btn
@@ -824,16 +776,351 @@ function ListFooter({ busy, onLogout }: ListFooterProps) {
   );
 }
 
+/**
+ * Backend server configuration.
+ *
+ * The FastAPI backend is reached at a configurable origin (default
+ * http://10.0.2.2:8000 for the Android emulator). Validation/persistence come
+ * from config/index.ts (validateApiBaseUrl / setApiBaseUrl / getApiBaseUrl);
+ * if the settings slice also exposes setBackendUrl it is kept in sync.
+ * "Test connection" calls the real GET /health endpoint — it never invents a
+ * status. No API key is ever entered or stored in the app.
+ */
+
+type BackendPreset = { label: string; url: string; hint: string };
+
+const BACKEND_PRESETS: readonly BackendPreset[] = [
+  {
+    label: 'Android emulator',
+    url: 'http://10.0.2.2:8000',
+    hint: '10.0.2.2 is the emulator alias for your computer.',
+  },
+  {
+    label: 'iOS simulator',
+    url: 'http://localhost:8000',
+    hint: 'The simulator shares your Mac network.',
+  },
+  {
+    label: 'Physical device (LAN)',
+    url: 'http://192.168.1.10:8000',
+    hint: 'Replace 192.168.1.10 with your computer LAN IP (ipconfig), keep the phone on the same Wi-Fi, and run the backend with --host 0.0.0.0.',
+  },
+  {
+    label: 'Production (HTTPS)',
+    url: 'https://',
+    hint: 'Replace with your deployed HTTPS backend address. Plain HTTP is blocked in release builds.',
+  },
+];
+
+interface HealthSummary {
+  status: string;
+  modelAvailable: boolean | null;
+  searchConfigured: boolean | null;
+  providers: Record<string, boolean>;
+}
+
+// services/backend.getHealth() always targets the *saved* base URL, so
+// testing an unsaved candidate address needs this direct /health call.
+async function fetchHealth(baseUrl: string): Promise<HealthSummary> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(`${baseUrl}/health`, { signal: controller.signal });
+    if (!response.ok) {
+      throw new Error(`Server answered HTTP ${response.status}. Is this the VeriCheck backend?`);
+    }
+    const data = (await response.json()) as Record<string, unknown>;
+    const providers: Record<string, boolean> = {};
+    if (data.providers && typeof data.providers === 'object') {
+      for (const [key, value] of Object.entries(data.providers as Record<string, unknown>)) {
+        providers[key] = value === true;
+      }
+    }
+    return {
+      status: typeof data.status === 'string' ? data.status : 'unknown',
+      modelAvailable:
+        typeof data.model_available === 'boolean' ? data.model_available : null,
+      searchConfigured:
+        typeof data.search_configured === 'boolean' ? data.search_configured : null,
+      providers,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function describeHealth(health: HealthSummary): string {
+  const configured = Object.values(health.providers).filter(Boolean).length;
+  const total = Object.keys(health.providers).length;
+  const parts = [`Connected — backend status: ${health.status}.`];
+  if (health.modelAvailable !== null) {
+    parts.push(health.modelAvailable ? 'ML model loaded.' : 'ML model not loaded on the server yet.');
+  }
+  if (health.searchConfigured !== null) {
+    parts.push(
+      health.searchConfigured
+        ? `Evidence search configured (${configured}/${total} providers).`
+        : 'Evidence search is not configured on the server; verdicts may be Unverified.',
+    );
+  }
+  return parts.join(' ');
+}
+
+function BackendSection({ disabled }: DisabledProps) {
+  const t = useT();
+  const dispatch = useAppDispatch();
+  const { c } = useTheme();
+  const storedUrl = useAppSelector(s => s.settings.backendUrl);
+  const [input, setInput] = useState(() => storedUrl || getApiBaseUrl());
+  const [feedback, setFeedback] = useState<FeedbackState>(null);
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Pick up the persisted override once, in case startup loading has not run.
+  useEffect(() => {
+    let active = true;
+    loadPersistedApiBaseUrl()
+      .then(url => {
+        if (active) setInput(prev => (prev === DEFAULT_API_BASE_URL ? url : prev));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const validation = validateApiBaseUrl(input);
+  const isHttp = input.trim().toLowerCase().startsWith('http://');
+
+  const apply = async (value: string | null) => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const applied = await setApiBaseUrl(value);
+      dispatch(setBackendUrl(applied));
+      setInput(applied);
+      setFeedback({ kind: 'success', message: `Backend address saved: ${applied}` });
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message: error instanceof Error ? error.message : 'Could not save the backend address.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const test = async () => {
+    if (!validation.ok) {
+      setFeedback({ kind: 'error', message: validation.error });
+      return;
+    }
+    setTesting(true);
+    setFeedback(null);
+    try {
+      const health = await fetchHealth(validation.url);
+      setFeedback({ kind: 'success', message: describeHealth(health) });
+    } catch (error) {
+      const aborted = error instanceof Error && error.name === 'AbortError';
+      setFeedback({
+        kind: 'error',
+        message: aborted
+          ? 'Connection timed out. Check the backend is running (uvicorn --host 0.0.0.0 --port 8000) and the address is right for this device.'
+          : `Could not reach ${validation.url}. Check the backend is running and, on a physical device, that phone and computer share the same Wi-Fi.`,
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <Card>
+      <View style={styles.group}>
+        <Body muted>
+          {t('Where the app sends verification requests. Default (Android emulator):')}{' '}
+          {DEFAULT_API_BASE_URL}
+        </Body>
+        <PillRow>
+          {BACKEND_PRESETS.map(preset => (
+            <Pill
+              key={preset.label}
+              label={preset.label}
+              selected={input.trim() === preset.url}
+              onPress={() => {
+                setInput(preset.url);
+                setFeedback({ kind: 'success', message: preset.hint });
+              }}
+            />
+          ))}
+        </PillRow>
+        <Field
+          label={t('Backend URL')}
+          value={input}
+          onChangeText={value => {
+            setInput(value);
+            setFeedback(null);
+          }}
+          error={input.trim() && !validation.ok ? validation.error : undefined}
+          editable={!disabled && !saving && !testing}
+        />
+        {isHttp ? (
+          <Body muted>
+            {t('Plain HTTP works only for local development (emulator, simulator or LAN). Production must use HTTPS; Android release builds block cleartext traffic.')}
+          </Body>
+        ) : null}
+        <Feedback feedback={feedback} />
+        <Btn
+          title={t('Save backend address')}
+          variant="secondary"
+          disabled={disabled || !validation.ok}
+          loading={saving}
+          onPress={() => void apply(input)}
+        />
+        <Btn
+          title={t('Test connection')}
+          disabled={disabled || !validation.ok}
+          loading={testing}
+          onPress={() => void test()}
+        />
+        <Btn
+          title={t('Reset to default')}
+          variant="ghost"
+          disabled={disabled}
+          onPress={() => void apply(null)}
+        />
+        <Body muted style={{ color: c.muted }}>
+          {t('No API key is entered here. Evidence-provider keys live only in the backend .env file.')}
+        </Body>
+      </View>
+    </Card>
+  );
+}
+
+function DataSection({ disabled }: DisabledProps) {
+  const t = useT();
+  const dispatch = useAppDispatch();
+  const email = useAppSelector(s => s.auth.user?.email);
+  const reportCount = useAppSelector(s => s.history.items.length);
+  const savedCount = useAppSelector(s => s.history.bookmarkIds.length);
+  const [clearing, setClearing] = useState(false);
+
+  const clear = useCallback(async () => {
+    setClearing(true);
+    try {
+      dispatch(clearHistory());
+      if (email) await clearStoredHistory(email);
+      Alert.alert(t('History cleared'), t('Saved reports, bookmarks, chat and drafts were removed from this device.'));
+    } catch {
+      Alert.alert(t('Could not clear history'), t('Please try again.'));
+    } finally {
+      setClearing(false);
+    }
+  }, [dispatch, email, t]);
+
+  const confirmClear = () => {
+    Alert.alert(
+      t('Clear all history?'),
+      t('This permanently removes saved reports, bookmarks, chat and drafts from this device. It cannot be undone.'),
+      [
+        { text: t('Cancel'), style: 'cancel' },
+        { text: t('Clear all'), style: 'destructive', onPress: () => void clear() },
+      ],
+    );
+  };
+
+  return (
+    <Card>
+      <View style={styles.group}>
+        <Body muted>
+          {reportCount} {t('reports')} · {savedCount} {t('saved')} —{' '}
+          {t('stored on this device only.')}
+        </Body>
+        <Btn
+          title={t('Clear history')}
+          variant="danger"
+          disabled={disabled || reportCount === 0}
+          loading={clearing}
+          onPress={confirmClear}
+        />
+        <Body muted>
+          {t('Legacy signal weights from earlier versions may still be stored locally, but they are not used: the backend decides verdicts from retrieved evidence and model analysis, not from client-side weights.')}
+        </Body>
+      </View>
+    </Card>
+  );
+}
+
+/** Real evidence providers implemented in the backend (config.py). */
+const EVIDENCE_PROVIDERS: readonly { id: string; name: string; note: string }[] = [
+  { id: 'google_fact_check', name: 'Google Fact Check Tools', note: 'Published fact-checks. The only fact-checking API used; key in backend .env.' },
+  { id: 'tavily', name: 'Tavily', note: 'Web search for evidence; key in backend .env.' },
+  { id: 'serper', name: 'Serper', note: 'Google search results; key in backend .env.' },
+  { id: 'gdelt_cloud', name: 'GDELT Cloud', note: 'Global news monitoring; key in backend .env.' },
+  { id: 'gdelt_doc', name: 'GDELT DOC API', note: 'Keyless official GDELT article search.' },
+  { id: 'newsapi', name: 'NewsAPI.org', note: 'News headlines and articles; key in backend .env.' },
+  { id: 'gnews', name: 'GNews', note: 'News search; key in backend .env.' },
+  { id: 'newsdata', name: 'NewsData.io', note: 'News search; key in backend .env.' },
+  { id: 'currents', name: 'Currents API', note: 'News search; key in backend .env.' },
+  { id: 'world_news', name: 'World News API', note: 'News search; key in backend .env.' },
+  { id: 'google_news_rss', name: 'Google News RSS', note: 'Keyless headlines (default locale en-PK / PK). Headline, link, source and time only.' },
+  { id: 'google_alerts_rss', name: 'Google Alerts RSS', note: 'Optional private feed configured only via backend environment; never shown in the app.' },
+];
+
 export function SourcesScreen() {
   const t = useT();
+  const [providers, setProviders] = useState<Record<string, boolean> | null>(null);
+  const [reachable, setReachable] = useState<boolean | null>(null);
+
+  // Live configured/not-configured status comes from the real /health
+  // endpoint; if the backend is unreachable we say so instead of guessing.
+  useEffect(() => {
+    let active = true;
+    getHealth()
+      .then(health => {
+        if (!active) return;
+        setProviders(health.providers);
+        setReachable(true);
+      })
+      .catch(() => {
+        if (active) setReachable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <Screen>
       <Card>
-        <Body>
-          {t(
-            'The trusted source directory is unavailable until evidence services are connected.',
-          )}
+        <View style={styles.group}>
+          <Body>
+            {t('Evidence is retrieved by the backend from the providers below. Which ones actually run depends on the keys configured in the backend .env — keys are never stored in this app.')}
+          </Body>
+          <Body muted>
+            {reachable === null
+              ? t('Checking backend provider status…')
+              : reachable
+                ? t('Live status from your backend is shown next to each provider.')
+                : t('Backend unreachable, so live provider status is unavailable. Check Profile → Backend server.')}
+          </Body>
+        </View>
+      </Card>
+      {EVIDENCE_PROVIDERS.map(provider => (
+        <Card key={provider.id}>
+          <View style={styles.group}>
+            <Row>
+              <Body style={styles.rowLabel}>{provider.name}</Body>
+              {providers ? (
+                <Body muted>{providers[provider.id] ? t('Configured') : t('Not configured')}</Body>
+              ) : null}
+            </Row>
+            <Body muted>{t(provider.note)}</Body>
+          </View>
+        </Card>
+      ))}
+      <Card>
+        <Body muted>
+          {t('A provider being configured does not make every result reliable: check the publisher, date and original evidence linked in each report.')}
         </Body>
       </Card>
     </Screen>
@@ -842,31 +1129,71 @@ export function SourcesScreen() {
 
 export function AboutScreen() {
   const t = useT();
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void import('react-native-device-info')
+      .then(({ getVersion, getBuildNumber }) => {
+        if (active) setVersion(`${getVersion()} (${getBuildNumber()})`);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <Screen>
       <H1>VeriCheck</H1>
-      <Body>
-        {t(
-          'Development preview. AI verification is not a final determination of truth. Check important information against reliable sources.',
-        )}
+      <Body muted>
+        {version ? `${t('Version')} ${version}` : t('Version unavailable')}
       </Body>
+      <Card>
+        <View style={styles.group}>
+          <Body style={{ fontWeight: '700' }}>{t('How it works')}</Body>
+          <Body>
+            {t('Claims are extracted from your text, ML models score the writing style, and the backend retrieves evidence from news and fact-check sources. Reliable evidence outweighs the model score; weak or conflicting evidence produces Unverified rather than a forced Real/Fake verdict.')}
+          </Body>
+        </View>
+      </Card>
+      <Card>
+        <View style={styles.group}>
+          <Body style={{ fontWeight: '700' }}>{t('Models and data — honest limits')}</Body>
+          <Body>
+            {t('Traditional and transformer models are trained on ISOT + WELFake and independently tested on LIAR for generalisation. Writing-style models can be wrong, especially on short, new or non-English claims, and a model probability is not factual certainty. Only models actually loaded on your backend are used; the app never substitutes a pretend result.')}
+          </Body>
+        </View>
+      </Card>
+      <Card>
+        <View style={styles.group}>
+          <Body style={{ fontWeight: '700' }}>{t('Local profile, demo content and chat')}</Body>
+          <Body>
+            {t('Accounts are local profiles stored on this device only — the backend has no auth yet and no email is sent. Sample claims and the Learn quiz are clearly labelled hypothetical/demo content, not live news. The chat assistant answers only from reports saved on this device; it is not live AI and does not run new fact-checks.')}
+          </Body>
+        </View>
+      </Card>
+      <Card>
+        <Body muted>
+          {t('AI verification is not a final determination of truth. Check important information against the linked reliable sources before sharing.')}
+        </Body>
+      </Card>
     </Screen>
   );
 }
 
+/**
+ * Standalone settings screen (backend, appearance, notifications, data).
+ * Profile embeds the same sections; this export exists so a Settings route
+ * can be registered without duplicating UI.
+ */
 export function SettingsScreen() {
-  const t = useT();
-
   return (
     <Screen>
-      <Card>
-        <Body>
-          {t(
-            'Detection engine settings are read-only. No trained model is connected.',
-          )}
-        </Body>
-      </Card>
+      <BackendSection disabled={false} />
+      <LanguageSection disabled={false} />
+      <DiscussSection disabled={false} />
+      <NotificationsSection disabled={false} />
+      <DataSection disabled={false} />
     </Screen>
   );
 }
@@ -882,10 +1209,16 @@ export function ProfileScreen() {
       switch (item.id) {
         case 'account':
           return <AccountSection disabled={busy} />;
+        case 'backend':
+          return <BackendSection disabled={busy} />;
         case 'notifications':
           return <NotificationsSection disabled={busy} />;
         case 'language':
           return <LanguageSection disabled={busy} />;
+        case 'discuss':
+          return <DiscussSection disabled={busy} />;
+        case 'data':
+          return <DataSection disabled={busy} />;
         case 'permissions':
           return <PermissionsSection disabled={busy} />;
         case 'about':

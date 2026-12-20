@@ -5,7 +5,7 @@ import AuthLayout from '../../components/common/AuthLayout';
 import FormField from '../../components/form/FormField';
 import { Btn } from '../../components/common/ui';
 import { Notice } from '../../components/common/sections';
-import { USE_MOCK } from '../../config';
+import LocalProfileNotice from './LocalProfileNotice';
 import { useForm } from '../../hooks/useForm';
 import { ROUTES } from '../../navigation/routes';
 import type { AuthScreenProps } from '../../navigation/types';
@@ -40,7 +40,8 @@ export default function LoginScreen({ navigation }: AuthScreenProps<'Login'>) {
   useEffect(() => { setValue('email', rememberedEmail); }, [rememberedEmail, setValue]);
 
   return (
-    <AuthLayout brand title="Welcome back" subtitle="Log in to verify news with VeriCheck.">
+    <AuthLayout brand title="Welcome back" subtitle="Sign in to your local profile to verify news with VeriCheck.">
+      <LocalProfileNotice />
       <FormField label="Email" kind="username" icon={Mail} placeholder="you@example.com" {...form.bind('email')} />
       <FormField label="Password" kind="password" icon={Lock} placeholder="••••••••" {...form.bind('password')} />
       {rememberedEmail ? <Btn title="Forget saved email" variant="ghost" disabled={form.isSubmitting} onPress={async () => {
@@ -49,7 +50,7 @@ export default function LoginScreen({ navigation }: AuthScreenProps<'Login'>) {
       }} /> : null}
       {form.submitError ? <Notice tone="error" message={form.submitError} /> : null}
       <Btn title="Login" loading={form.isSubmitting} onPress={form.submit} />
-      {USE_MOCK ? <Btn title="Forgot password?" variant="ghost" onPress={() => navigation.navigate(ROUTES.ForgotPassword)} /> : null}
+      <Btn title="Forgot password?" variant="ghost" disabled={form.isSubmitting} onPress={() => navigation.navigate(ROUTES.ForgotPassword)} />
       <Btn title="Create account" variant="secondary" disabled={form.isSubmitting} onPress={() => navigation.navigate(ROUTES.Signup)} />
     </AuthLayout>
   );

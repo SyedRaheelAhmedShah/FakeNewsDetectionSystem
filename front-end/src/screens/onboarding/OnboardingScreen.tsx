@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, FlatList, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, Text, View } from 'react-native';
+import { Alert, Animated, BackHandler, FlatList, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Body, Btn, H1 } from '../../components/common/ui';
-import { ONBOARDING } from '../../fixtures/mock';
+import { FileSearch, Languages, Scale, ShieldCheck } from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
 import { saveOnboarding } from '../../services/sessionStorage';
 import { useAppDispatch } from '../../store/hooks';
 import { setOnboarded } from '../../store/slices/settingsSlice';
@@ -11,7 +12,36 @@ import { dimension, radius, tokens } from '../../theme/tokens';
 import { clamp } from '../../utils/helpers';
 import { useResponsive } from '../../utils/responsive';
 
-type Slide = (typeof ONBOARDING)[number];
+interface Slide { icon: LucideIcon; title: string; body: string }
+
+/**
+ * Honest onboarding copy: VeriCheck combines ML writing-style models with
+ * retrieved evidence, and reliable evidence outweighs the model. When
+ * evidence is insufficient or conflicting the verdict is Unverified —
+ * never a forced Real/Fake.
+ */
+const ONBOARDING: readonly Slide[] = [
+  {
+    icon: ShieldCheck,
+    title: 'Meet VeriCheck',
+    body: 'Paste a headline, article or claim. VeriCheck extracts the checkable claims and verifies them against real sources.',
+  },
+  {
+    icon: FileSearch,
+    title: 'Evidence first',
+    body: 'The backend searches news and fact-check sources for evidence that supports or contradicts each claim, and shows you those sources.',
+  },
+  {
+    icon: Scale,
+    title: 'Models assist, evidence decides',
+    body: 'Machine-learning models score writing style, but that is not proof. Reliable retrieved evidence outweighs the model, and weak or conflicting evidence means Unverified.',
+  },
+  {
+    icon: Languages,
+    title: 'Built for Pakistan, honest about limits',
+    body: 'English and Urdu interface options, with Pakistan-focused news sources. Models can be wrong — always check important claims against the linked evidence.',
+  },
+];
 const LAST = ONBOARDING.length - 1;
 const DOT = tokens.spacing.sm;
 const DOT_ACTIVE = tokens.spacing.lg;
@@ -74,7 +104,9 @@ export default function OnboardingScreen() {
 
   const hero = clamp(Math.min(width, height) * tokens.size.hero.ratio, tokens.size.hero.min, tokens.size.hero.max);
 
-  const renderSlide = ({ item }: { item: Slide }) => (
+  const renderSlide = ({ item }: { item: Slide }) => {
+    const Icon = item.icon;
+    return (
     <View
       style={{
         width: pageWidth,
@@ -90,7 +122,7 @@ export default function OnboardingScreen() {
         importantForAccessibility="no-hide-descendants"
         style={{ width: hero, height: hero, borderRadius: radius(hero / tokens.size.hero.radiusDivisor), alignItems: 'center', justifyContent: 'center', backgroundColor: tint(c.pri2, '22') }}
       >
-        <Text style={{ fontSize: hero * tokens.size.hero.glyphRatio }}>{item.icon}</Text>
+        <Icon size={hero * tokens.size.hero.glyphRatio} color={c.pri} />
       </View>
       <View style={{ flexShrink: 1, maxWidth: formMaxWidth, alignItems: isLandscape ? 'flex-start' : 'center', gap: tokens.spacing.regular }}>
         <H1 style={{ textAlign: isLandscape ? 'left' : 'center' }}>{item.title}</H1>
@@ -99,7 +131,8 @@ export default function OnboardingScreen() {
         </Body>
       </View>
     </View>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
@@ -110,7 +143,7 @@ export default function OnboardingScreen() {
       <View style={{ flex: 1 }} onLayout={(e: LayoutChangeEvent) => setPageWidth(e.nativeEvent.layout.width)}>
         <FlatList
           ref={listRef}
-          data={ONBOARDING}
+          data={[...ONBOARDING]}
           keyExtractor={item => item.title}
           renderItem={renderSlide}
           horizontal
@@ -128,7 +161,7 @@ export default function OnboardingScreen() {
       <View style={{ paddingHorizontal: gutter, paddingBottom: tokens.spacing.md, gap: tokens.spacing.md, width: '100%', maxWidth: formMaxWidth + gutter * 2, alignSelf: 'center' }}>
         <View
           accessibilityRole="progressbar"
-          accessibilityLabel={`${index + 1} / ${ONBOARDING.length}`}
+          accessibilityLabel={`Slide ${index + 1} of ${ONBOARDING.length}: ${ONBOARDING[index].title}`}
           accessibilityValue={{ min: 1, max: ONBOARDING.length, now: index + 1 }}
           style={{ flexDirection: 'row', justifyContent: 'center', gap: tokens.spacing.compact }}
         >

@@ -3,7 +3,7 @@ import AuthLayout from '../../components/common/AuthLayout';
 import OtpInput from '../../components/form/OtpInput';
 import { Body, Btn } from '../../components/common/ui';
 import { Notice } from '../../components/common/sections';
-import { USE_MOCK } from '../../config/index';
+import LocalProfileNotice from './LocalProfileNotice';
 import { appConfig } from '../../config/app';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useForm } from '../../hooks/useForm';
@@ -52,7 +52,7 @@ export default function OTPScreen({ navigation, route }: AuthScreenProps<'OTP'>)
       await resendOtp(email);
       restart();
       form.setValue('code', '');
-      setResendNotice({ tone: 'info', message: 'Preview code available; no email sent.' });
+      setResendNotice({ tone: 'info', message: 'No email sent. Enter any digits to continue locally.' });
     } catch {
       setResendNotice({ tone: 'error', message: 'Could not resend. Try again.' });
     } finally {
@@ -66,9 +66,14 @@ export default function OTPScreen({ navigation, route }: AuthScreenProps<'OTP'>)
   return (
     <AuthLayout
       title="Verify your email"
-      subtitle={USE_MOCK ? `Preview verification for ${email} (no email sent)` : `Enter the ${otpDigits}-digit code sent to ${email}`}
+      subtitle={`Local confirmation for ${email} — no email was sent.`}
     >
-      {USE_MOCK ? <Body muted>Preview only: any {otpDigits} digits work.</Body> : null}
+      <LocalProfileNotice />
+      <Body muted>
+        Because the backend has no auth yet, this step only confirms the profile on this
+        device: enter any {otpDigits} digits to continue. It does not verify ownership of
+        the email address.
+      </Body>
       <OtpInput
         ref={ref}
         label="Code"
@@ -85,7 +90,7 @@ export default function OTPScreen({ navigation, route }: AuthScreenProps<'OTP'>)
       {resendNotice ? <Notice tone={resendNotice.tone} message={resendNotice.message} /> : null}
       <Btn title="Verify" loading={form.isSubmitting} disabled={value.length !== otpDigits} onPress={form.submit} />
       <Btn
-        title={remaining > 0 ? `Resend in ${remaining}s` : 'Resend code'}
+        title={remaining > 0 ? `Wait ${remaining}s` : 'Restart timer'}
         variant="ghost"
         loading={resending}
         disabled={remaining > 0 || form.isSubmitting}

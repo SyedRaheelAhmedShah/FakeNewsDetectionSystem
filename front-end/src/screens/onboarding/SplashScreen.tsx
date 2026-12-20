@@ -71,6 +71,12 @@ export default function SplashScreen() {
         >
           {t(appConfig.tagline)}
         </Text>
+        <Text
+          maxFontSizeMultiplier={tokens.maxFontScale}
+          style={{ color: brandColors.onPrimaryMuted, fontSize: tokens.type.small, textAlign: 'center', marginTop: tokens.spacing.xs }}
+        >
+          {t('Evidence first — model scores alone are not proof.')}
+        </Text>
       </Animated.View>
       <ActivityIndicator accessibilityLabel={t('Loading')} color={brandColors.onPrimary} style={{ marginTop: tokens.spacing.section + tokens.spacing.sm }} />
     </View>
