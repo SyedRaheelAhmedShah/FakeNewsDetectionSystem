@@ -3,7 +3,6 @@ import { Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShieldCheck } from 'lucide-react-native';
 import { appConfig } from '../../config/app';
-import { USE_MOCK } from '../../config/index';
 import { useT } from '../../hooks/useT';
 import { brandColors, dimension, radius, tokens } from '../../theme/tokens';
 import { tint, useTheme } from '../../theme/index';
@@ -74,7 +73,6 @@ export default function AuthLayout({ title, subtitle, children, brand, footer }:
       showsVerticalScrollIndicator={false}
     >
       {brand && !isTwoPane ? <BrandMark /> : null}
-      {USE_MOCK ? <Body muted>Development preview — no real account authentication.</Body> : null}
       <H1>{title}</H1>
       {subtitle ? <Body muted>{subtitle}</Body> : null}
       <View style={{ gap: tokens.spacing.roomy, marginTop: tokens.spacing.compact }}>{children}</View>

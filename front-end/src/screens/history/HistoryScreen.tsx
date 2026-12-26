@@ -17,7 +17,6 @@ import {
   Body,
   Chip,
   EmptyState,
-  Eyebrow,
   H1,
   IconButton,
   Pill,
@@ -99,7 +98,7 @@ export default function HistoryScreen() {
         setSyncError(null);
       } catch (e) {
         setSyncError(
-          `Could not sync backend history: ${errorMessage(e)} Showing reports stored on this device.`,
+          'Could not refresh. Showing reports on this device.',
         );
       } finally {
         if (manual) setRefreshing(false);
@@ -155,7 +154,7 @@ export default function HistoryScreen() {
       } catch (e) {
         Alert.alert(
           'Delete failed',
-          `${errorMessage(e)} The report is still on the backend. Delete it from this device only?`,
+          'Could not delete everywhere. Delete it from this device only?',
           [
             { text: 'Cancel', style: 'cancel' },
             {
@@ -176,7 +175,7 @@ export default function HistoryScreen() {
     (item: Analysis) =>
       Alert.alert(
         'Delete this report?',
-        'It will be deleted from the backend and this device. Related discussions will also be deleted.',
+        'This report and its discussion will be deleted.',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Delete', style: 'destructive', onPress: () => void removeOne(item) },
@@ -209,7 +208,7 @@ export default function HistoryScreen() {
     () =>
       Alert.alert(
         'Clear all history?',
-        'All reports will be deleted from the backend and this device. Related discussions will also be deleted.',
+        'All reports and their discussions will be deleted.',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Clear all', style: 'destructive', onPress: () => void clearAll() },
@@ -222,11 +221,9 @@ export default function HistoryScreen() {
     <View style={{ gap: space(12), paddingBottom: space(6) }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <View style={{ gap: space(2) }}>
-          <Eyebrow>Reports</Eyebrow>
           <H1>History</H1>
           <Body muted style={typeScale.caption}>
-            {items.length} report{items.length === 1 ? '' : 's'} · {bookmarkIds.length} saved ·
-            pull to sync with the backend
+            {items.length} report{items.length === 1 ? '' : 's'} · {bookmarkIds.length} saved
           </Body>
         </View>
         {items.length ? (
@@ -292,7 +289,7 @@ export default function HistoryScreen() {
       {syncError ? (
         <Banner
           tone="warning"
-          title="Backend sync unavailable"
+          title="Could not refresh"
           message={syncError}
           actionTitle="Retry sync"
           onAction={() => void sync(true)}
@@ -330,7 +327,7 @@ export default function HistoryScreen() {
           items.length === 0 ? (
             <EmptyState
               title="No reports yet"
-              message="Verify a claim in the Scanner and its evidence report will be saved here. Pull down to sync backend history."
+              message="Check news and the report will be saved here."
               iconNode={<HistoryIcon color={c.muted} size={26} />}
             />
           ) : (

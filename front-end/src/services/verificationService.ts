@@ -14,6 +14,17 @@ import type { Analysis, PickedFile, Weights } from '../types';
 import { ApiError, RequestOptions } from './api';
 import { analysisFromReport } from './adapter';
 import * as backend from './backend';
+import { getAccessToken } from './authTokens';
+import { checkGuestCanSearch, recordGuestSearch } from './guest';
+
+/** Guests get 3 searches. Logged-in users are not counted. */
+async function guestGate<T>(run: () => Promise<T>): Promise<T> {
+  if (getAccessToken()) return run();
+  await checkGuestCanSearch();
+  const result = await run();
+  await recordGuestSearch();
+  return result;
+}
 
 export type VerifyStage = 'extracting' | 'verifying' | 'done';
 export interface VerifyOptions extends RequestOptions {
@@ -55,7 +66,7 @@ export async function verifyText(
 ): Promise<Analysis> {
   const clean = cleanClaim(text);
   opts?.onStage?.('verifying');
-  const report = await backend.verifyText(clean, opts);
+  const report = await guestGate(() => backend.verifyText(clean, opts));
   opts?.onStage?.('done');
   return analysisFromReport(report, undefined, undefined, 'text');
 }
@@ -64,7 +75,7 @@ export async function verifyUrlClaim(
   url: string, _weights?: Weights, opts?: VerifyOptions,
 ): Promise<Analysis> {
   opts?.onStage?.('extracting');
-  const report = await backend.verifyUrl(url.trim(), opts);
+  const report = await guestGate(() => backend.verifyUrl(url.trim(), opts));
   opts?.onStage?.('done');
   return analysisFromReport(report, undefined, undefined, 'url');
 }
@@ -73,7 +84,7 @@ export async function verifyFileClaim(
   file: PickedFile, _weights?: Weights, opts?: VerifyOptions,
 ): Promise<Analysis> {
   opts?.onStage?.('extracting');
-  const report = await backend.verifyFile(file, opts);
+  const report = await guestGate(() => backend.verifyFile(file, opts));
   opts?.onStage?.('done');
   return analysisFromReport(
     report, undefined,

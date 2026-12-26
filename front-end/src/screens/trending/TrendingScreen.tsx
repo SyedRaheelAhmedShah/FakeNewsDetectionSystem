@@ -1,14 +1,13 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Newspaper, RefreshCw, Search, TrendingUp } from 'lucide-react-native';
+import { Newspaper, RefreshCw, Search } from 'lucide-react-native';
 import {
   Banner,
   Body,
   Btn,
   Card,
   EmptyState,
-  Eyebrow,
   H1,
   Row,
   Screen,
@@ -54,22 +53,8 @@ export default function TrendingScreen() {
   return (
     <Screen refreshing={headlines.refreshing} onRefresh={() => void headlines.refresh()}>
       <View style={{ gap: space(4) }}>
-        <Row style={{ gap: space(6) }}>
-          <TrendingUp color={c.pri} size={tokens.size.iconSmall} />
-          <Eyebrow>Top headlines</Eyebrow>
-        </Row>
         <H1>Misinformation Radar</H1>
-        <Body muted>
-          Live headlines from the backend news feed. They are unverified leads, not verdicts —
-          tap any headline to check it against retrieved evidence.
-        </Body>
       </View>
-
-      <Banner
-        tone="info"
-        title="Headline-only feed"
-        message="This feed provides headline, source and time only. A headline alone never decides a verdict; verification searches for full evidence."
-      />
 
       {!headlines.loading && !headlines.error && (headlines.data?.length ?? 0) > 0 ? (
         <Row
@@ -97,11 +82,6 @@ export default function TrendingScreen() {
 
       <SectionCard
         title="Latest headlines"
-        subtitle={
-          headlines.data?.length
-            ? `${visible.length} of ${headlines.data.length} shown · pull down to refresh`
-            : 'Pull down to refresh'
-        }
         action={<Newspaper color={c.muted} size={tokens.size.icon} />}>
         {headlines.loading ? (
           <SkeletonRows rows={6} />
@@ -114,9 +94,6 @@ export default function TrendingScreen() {
               actionTitle="Retry"
               onAction={() => void headlines.refresh()}
             />
-            <Body muted style={typeScale.caption}>
-              No headlines are shown rather than stale or invented ones.
-            </Body>
           </View>
         ) : visible.length === 0 ? (
           <EmptyState

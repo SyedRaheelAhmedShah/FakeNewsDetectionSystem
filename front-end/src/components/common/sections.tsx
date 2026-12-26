@@ -102,9 +102,9 @@ export interface AsyncState<T> {
   refresh: () => Promise<void>;
 }
 
-function useBackendResource<T>(load: () => Promise<T>): AsyncState<T> {
+function useBackendResource<T>(load: () => Promise<T>, enabled = true): AsyncState<T> {
   const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -131,17 +131,18 @@ function useBackendResource<T>(load: () => Promise<T>): AsyncState<T> {
 
   useEffect(() => {
     mounted.current = true;
-    void run(false);
+    if (enabled) void run(false);
+    else setLoading(false);
     return () => {
       mounted.current = false;
     };
-  }, [run]);
+  }, [run, enabled]);
 
   const refresh = useCallback(() => run(true), [run]);
   return { data, loading, refreshing, error, refresh };
 }
 
-export function useHealth(): AsyncState<HealthUI> {
+export function useHealth(enabled = true): AsyncState<HealthUI> {
   return useBackendResource<HealthUI>(async () => {
     if (typeof getHealth !== 'function') throw new Error('Backend service is not connected yet.');
     const raw: any = await getHealth();
@@ -152,7 +153,7 @@ export function useHealth(): AsyncState<HealthUI> {
       providers: (raw?.providers ?? {}) as Record<string, boolean>,
       raw: (raw?.raw ?? raw ?? {}) as Record<string, unknown>,
     };
-  });
+  }, enabled);
 }
 
 export function useHeadlines(): AsyncState<HeadlineUI[]> {

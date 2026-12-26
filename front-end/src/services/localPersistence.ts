@@ -13,6 +13,7 @@ import type { HistoryFilter } from '../store/slices/historySlice';
 import { restorePreferences, DEFAULT_NOTIFICATION_PREFS } from '../store/slices/settingsSlice';
 import type { NotificationKey } from '../store/slices/settingsSlice';
 import { fetchReports } from './reportDatabase';
+import { fetchServerBookmarks, syncBookmark, syncPreferences } from './accountSync';
 import type { Analysis, Weights } from '../types';
 import { DISCUSS_LANGUAGES, RADIUS_OPTIONS_KM } from '../types/discuss';
 import type { DiscussLanguage, RadiusKm } from '../types/discuss';
@@ -195,7 +196,23 @@ export async function loadHistory(email: string) {
     console.warn('Backend history unavailable; using local cache. Check the backend URL in Settings.');
   }
   const ids = new Set(items.map(i => i.id));
-  const bookmarkIds = [...new Set(Array.isArray(history.bookmarkIds) ? history.bookmarkIds.filter((id): id is string => safeId(id) && ids.has(id)) : [])];
+  const localBookmarkIds = Array.isArray(history.bookmarkIds) ? history.bookmarkIds.filter((id): id is string => safeId(id) && ids.has(id)) : [];
+  // Server bookmarks (signed-in account) merge with local ones; offline or
+  // signed-out simply keeps the local set. Local bookmarks are also pushed
+  // up once here so a report saved offline reaches the account.
+  let serverBookmarkIds: string[] = [];
+  try {
+    serverBookmarkIds = (await fetchServerBookmarks()).map(b => b.verificationId).filter(id => safeId(id));
+    const serverSet = new Set(serverBookmarkIds);
+    for (const id of localBookmarkIds) {
+      if (!serverSet.has(id)) syncBookmark(id, true).catch(() => {
+        console.warn('Bookmark sync pending (offline or local-only report); kept on this device.');
+      });
+    }
+  } catch {
+    console.warn('Server bookmarks unavailable; using bookmarks saved on this device.');
+  }
+  const bookmarkIds = [...new Set([...localBookmarkIds, ...serverBookmarkIds])];
   const messages = (Array.isArray(savedChat.messages) ? savedChat.messages.filter(validMessage) : [])
     .map(m => ({ ...m, conversationId: ids.has(m.conversationId) ? m.conversationId : m.resultId && ids.has(m.resultId) ? m.resultId : 'general' }));
   const feedback: ReturnType<typeof store.getState>['chat']['feedback'] = {};
@@ -242,6 +259,34 @@ export function startPersistence() {
     }
     const email = next.auth.user?.email;
     if (!email || !next.auth.isLoggedIn) return;
+    // Best-effort account sync: preferences to PATCH /auth/me/preferences.
+    if (theme !== o.theme || notifications !== o.notifications
+      || defaultRadiusKm !== o.defaultRadiusKm || language !== o.language
+      || notificationPrefs !== o.notificationPrefs || chatLanguage !== o.chatLanguage
+      || translationMode !== o.translationMode) {
+      syncPreferences({
+        theme, notificationsEnabled: notifications, nearbyRadiusKm: defaultRadiusKm,
+        settings: { language, notificationPrefs, chatLanguage, translationMode },
+      }).catch(() => {
+        console.warn('Preferences sync pending (offline); kept on this device.');
+      });
+    }
+    // Bookmark toggles to POST/DELETE /bookmarks/{id}. Local state is the
+    // offline source; a failed sync never removes the local bookmark.
+    if (next.history.bookmarkIds !== old.history.bookmarkIds) {
+      const before = new Set(old.history.bookmarkIds);
+      const after = new Set(next.history.bookmarkIds);
+      for (const id of after) if (!before.has(id)) {
+        syncBookmark(id, true).catch(() => {
+          console.warn('Bookmark sync pending (offline or local-only report); kept on this device.');
+        });
+      }
+      for (const id of before) if (!after.has(id)) {
+        syncBookmark(id, false).catch(() => {
+          console.warn('Bookmark removal sync pending (offline); will reconcile on next login.');
+        });
+      }
+    }
     const newSession = email !== old.auth.user?.email || !old.auth.hydrated || !old.auth.isLoggedIn;
     const h = next.history, c = next.chat;
     if (newSession || h.items !== old.history.items || h.bookmarkIds !== old.history.bookmarkIds) {

@@ -1,11 +1,11 @@
-import type { LinkingOptions } from '@react-navigation/native';
-import { appConfig } from '../config/app';
-import type { RootParamList } from './types';
+import type {LinkingOptions} from '@react-navigation/native';
+import {appConfig} from '../config/app';
+import type {RootParamList} from './types';
 
 /**
  * Deep links, e.g. `vericheck://result/123` or `vericheck://app/history`.
- * OTP and ResetPassword are deliberately absent: they need in-memory params (email)
- * and must only be reachable through the flow that created them.
+ * ResetPassword is deliberately absent: it needs in-memory params (email /
+ * reset token) and must only be reachable through the flow that created it.
  * Links to screens that are not mounted (e.g. a result while logged out) are ignored by the navigator.
  * Remember to register the scheme natively (Info.plist / AndroidManifest).
  */

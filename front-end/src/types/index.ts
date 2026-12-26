@@ -146,6 +146,8 @@ export interface Analysis {
 }
 export type UserRole = 'user' | 'admin' | 'moderator' | 'fact_checker';
 export interface User {
+  /** Backend user id (server account). */
+  id?: string;
   role: UserRole;
   name: string;
   email: string;

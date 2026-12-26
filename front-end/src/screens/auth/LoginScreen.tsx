@@ -5,20 +5,18 @@ import AuthLayout from '../../components/common/AuthLayout';
 import FormField from '../../components/form/FormField';
 import { Btn } from '../../components/common/ui';
 import { Notice } from '../../components/common/sections';
-import LocalProfileNotice from './LocalProfileNotice';
 import { useForm } from '../../hooks/useForm';
 import { ROUTES } from '../../navigation/routes';
-import type { AuthScreenProps } from '../../navigation/types';
+import type { RootScreenProps } from '../../navigation/types';
 import { login } from '../../services/authService';
 import { loadHistory } from '../../services/localPersistence';
 import { saveSession, forgetLoginEmail } from '../../services/sessionStorage';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { loginSuccess, setRememberedEmail } from '../../store/slices/authSlice';
+import { loginErrorMessage } from '../../utils/errors';
 import { loginSchema } from '../../validation/auth';
 
-
-
-export default function LoginScreen({ navigation }: AuthScreenProps<'Login'>) {
+export default function LoginScreen({ navigation }: RootScreenProps<'Login'>) {
   const dispatch = useAppDispatch();
   const rememberedEmail = useAppSelector(s => s.auth.rememberedEmail);
   const initialValues = useMemo(() => ({ email: rememberedEmail, password: '' }), [rememberedEmail]);
@@ -26,13 +24,22 @@ export default function LoginScreen({ navigation }: AuthScreenProps<'Login'>) {
   const form = useForm({
     initialValues,
     schema: loginSchema,
-    fallbackError: 'Login failed.',
-    onSubmit: async ({ email, password }) => {
-      const user = await login(email.trim(), password);
+    fallbackError: 'Login failed. Please try again.',
+    onSubmit: async ({ email, password }, { setSubmitError }) => {
+      let user;
+      try {
+        user = await login(email.trim(), password);
+      } catch (error) {
+        // Always show a simple reason. Never fail silently.
+        setSubmitError(loginErrorMessage(error));
+        return;
+      }
       await loadHistory(user.email);
-      const saved = await saveSession(user);
-      if (!saved) Alert.alert('Session is temporary', 'Secure device storage is unavailable. You will need to sign in after restarting.');
+      await saveSession(user);
       dispatch(loginSuccess(user));
+      // Login was opened on top of the Guest app, so changing state alone
+      // does not move the screen. Reset navigation to the main app.
+      navigation.reset({ index: 0, routes: [{ name: ROUTES.App }] });
     },
   });
 
@@ -40,8 +47,7 @@ export default function LoginScreen({ navigation }: AuthScreenProps<'Login'>) {
   useEffect(() => { setValue('email', rememberedEmail); }, [rememberedEmail, setValue]);
 
   return (
-    <AuthLayout brand title="Welcome back" subtitle="Sign in to your local profile to verify news with VeriCheck.">
-      <LocalProfileNotice />
+    <AuthLayout brand title="Welcome back">
       <FormField label="Email" kind="username" icon={Mail} placeholder="you@example.com" {...form.bind('email')} />
       <FormField label="Password" kind="password" icon={Lock} placeholder="••••••••" {...form.bind('password')} />
       {rememberedEmail ? <Btn title="Forget saved email" variant="ghost" disabled={form.isSubmitting} onPress={async () => {
@@ -49,7 +55,7 @@ export default function LoginScreen({ navigation }: AuthScreenProps<'Login'>) {
         catch { Alert.alert('Could not forget email', 'Please try again.'); }
       }} /> : null}
       {form.submitError ? <Notice tone="error" message={form.submitError} /> : null}
-      <Btn title="Login" loading={form.isSubmitting} onPress={form.submit} />
+      <Btn title="Login" loading={form.isSubmitting} disabled={form.isSubmitting} onPress={form.submit} />
       <Btn title="Forgot password?" variant="ghost" disabled={form.isSubmitting} onPress={() => navigation.navigate(ROUTES.ForgotPassword)} />
       <Btn title="Create account" variant="secondary" disabled={form.isSubmitting} onPress={() => navigation.navigate(ROUTES.Signup)} />
     </AuthLayout>

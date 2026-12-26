@@ -17,7 +17,7 @@ import {
   Share2, Tags, TrendingUp, Waypoints,
 } from 'lucide-react-native';
 import {
-  Body, Card, Chip, Eyebrow, H1, H2, Row, Screen,
+  Body, Card, Chip, H1, H2, Row, Screen,
 } from '../../components/common/ui';
 import { space, tokens, typeScale, useTheme } from '../../theme';
 import { useAppSelector } from '../../store/hooks';
@@ -27,7 +27,6 @@ type Status = 'Works now' | 'Backend pending' | 'Native setup';
 interface FeatureCard {
   key: string;
   title: string;
-  subtitle: string;
   status: Status;
   Icon: typeof Compass;
   onPress: () => void;
@@ -69,9 +68,6 @@ export default function ExploreScreen() {
     {
       key: 'timeline',
       title: 'Claim timeline',
-      subtitle: latest
-        ? 'How your latest checked claim unfolded, event by event.'
-        : 'Verify a claim first — its timeline is built from the report.',
       status: 'Works now',
       Icon: Waypoints,
       onPress: () =>
@@ -82,9 +78,6 @@ export default function ExploreScreen() {
     {
       key: 'source-profile',
       title: 'Source profiles',
-      subtitle: topDomain
-        ? `Credibility profile for ${topDomain}, from your saved reports.`
-        : 'See how credible each source has been across your reports.',
       status: 'Works now',
       Icon: Newspaper,
       onPress: () =>
@@ -95,7 +88,6 @@ export default function ExploreScreen() {
     {
       key: 'topics',
       title: 'Follow topics & areas',
-      subtitle: 'Follow subjects or places you care about. Saved on this device today.',
       status: 'Works now',
       Icon: Tags,
       onPress: () => nav.navigate('Topics'),
@@ -103,7 +95,6 @@ export default function ExploreScreen() {
     {
       key: 'alerts',
       title: 'Alerts inbox',
-      subtitle: 'New checks and updates for what you follow, once the backend sends them.',
       status: 'Backend pending',
       Icon: BellRing,
       onPress: () => nav.navigate('Alerts'),
@@ -111,10 +102,6 @@ export default function ExploreScreen() {
     {
       key: 'saved',
       title: 'Saved reports',
-      subtitle:
-        bookmarkIds.length > 0
-          ? `${bookmarkIds.length} bookmarked · ${items.length} on this device. Works offline.`
-          : 'Bookmarked and past reports, readable offline. Share or export any of them.',
       status: 'Works now',
       Icon: BookmarkCheck,
       onPress: () => nav.navigate('Saved'),
@@ -122,7 +109,6 @@ export default function ExploreScreen() {
     {
       key: 'heatmap',
       title: 'Misinformation heatmap',
-      subtitle: 'Where checked false claims cluster near you — coarse areas only, never exact places.',
       status: 'Backend pending',
       Icon: Flame,
       onPress: () => nav.navigate('Heatmap'),
@@ -130,7 +116,6 @@ export default function ExploreScreen() {
     {
       key: 'share-intake',
       title: 'Verify shared content',
-      subtitle: 'Paste a forwarded message or link to check it. Direct share-sheet entry needs native setup.',
       status: 'Native setup',
       Icon: Share2,
       onPress: () => nav.navigate('ShareIntake'),
@@ -138,7 +123,6 @@ export default function ExploreScreen() {
     {
       key: 'voice',
       title: 'Voice input & read-aloud',
-      subtitle: 'Speak a claim or hear a verdict. Needs a native speech module and an app rebuild.',
       status: 'Native setup',
       Icon: Mic,
       onPress: () => nav.navigate('ShareIntake'),
@@ -146,10 +130,6 @@ export default function ExploreScreen() {
     {
       key: 'discuss',
       title: 'Discuss a report',
-      subtitle:
-        followedReportIds.length > 0
-          ? `Ask about a verdict in your language. Following ${followedReportIds.length} report${followedReportIds.length === 1 ? '' : 's'}.`
-          : 'Ask about a verdict in your language, or see nearby discussion.',
       status: 'Works now',
       Icon: MessageCircle,
       onPress: () =>
@@ -160,7 +140,6 @@ export default function ExploreScreen() {
     {
       key: 'scanner',
       title: 'Verify a claim',
-      subtitle: 'Check text, a URL, or a document against retrieved evidence.',
       status: 'Works now',
       Icon: ScanSearch,
       onPress: () => nav.navigate('Scanner'),
@@ -168,7 +147,6 @@ export default function ExploreScreen() {
     {
       key: 'sources',
       title: 'Evidence sources',
-      subtitle: 'The providers and source types VeriCheck retrieves evidence from.',
       status: 'Works now',
       Icon: Globe,
       onPress: () => nav.navigate('Sources'),
@@ -176,7 +154,6 @@ export default function ExploreScreen() {
     {
       key: 'trending',
       title: 'Trending claims',
-      subtitle: 'Headlines worth checking, ready to open in the Scanner.',
       status: 'Works now',
       Icon: TrendingUp,
       onPress: () => nav.navigate('Trending'),
@@ -187,7 +164,7 @@ export default function ExploreScreen() {
     <View key={feature.key} style={{ flexBasis: '47%', flexGrow: 1 }}>
       <Card
         onPress={feature.onPress}
-        accessibilityLabel={`${feature.title}. ${feature.subtitle} Status: ${feature.status}.`}
+        accessibilityLabel={`${feature.title}. Status: ${feature.status}.`}
         style={{ flex: 1, gap: space(10), minHeight: 168 }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <View
@@ -204,9 +181,6 @@ export default function ExploreScreen() {
           <ChevronRight color={c.muted} size={tokens.size.icon} />
         </Row>
         <Body style={typeScale.h3}>{feature.title}</Body>
-        <Body muted style={{ ...typeScale.bodySmall, flex: 1 }}>
-          {feature.subtitle}
-        </Body>
         <Chip label={feature.status} color={statusColor(feature.status)} />
       </Card>
     </View>
@@ -215,13 +189,7 @@ export default function ExploreScreen() {
   return (
     <Screen>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Explore</Eyebrow>
         <H1>More ways to check</H1>
-        <Body muted>
-          Timelines, source profiles, topics, saved reports and more. Every
-          card says plainly whether it works today, waits on the backend, or
-          needs native setup — nothing here pretends to be live before it is.
-        </Body>
       </View>
 
       <Card animate={false} style={{ gap: space(8) }}>
@@ -230,9 +198,7 @@ export default function ExploreScreen() {
           <H2 style={typeScale.h3}>On this device</H2>
         </Row>
         <Body muted style={typeScale.bodySmall}>
-          {items.length === 0
-            ? 'No reports yet. Verify your first claim and the timeline, source profiles and saved reports fill in from real results.'
-            : `${items.length} report${items.length === 1 ? '' : 's'} · ${bookmarkIds.length} bookmarked · ${followedReportIds.length} followed for discussion. Local features below read only this data.`}
+          {`${items.length} reports · ${bookmarkIds.length} bookmarked · ${followedReportIds.length} followed`}
         </Body>
       </Card>
 
@@ -242,14 +208,6 @@ export default function ExploreScreen() {
         {features.map(renderCard)}
       </View>
 
-      <Row style={{ justifyContent: 'center', gap: space(6), paddingHorizontal: space(8) }}>
-        <Compass color={c.muted} size={14} />
-        <Body muted style={{ ...typeScale.caption, flex: 1, textAlign: 'center' }}>
-          Community and heatmap signals are context, never verdicts — reliable
-          retrieved evidence always outweighs them, and insufficient evidence
-          stays Unverified.
-        </Body>
-      </Row>
     </Screen>
   );
 }

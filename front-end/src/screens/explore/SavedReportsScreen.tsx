@@ -12,10 +12,10 @@ import { Alert, Linking, Pressable, Share, TextInput, View } from 'react-native'
 import { useNavigation } from '@react-navigation/native';
 import {
   Bookmark, BookmarkCheck, ChevronRight, FileDown, FileText, History as HistoryIcon,
-  Search, Share2, WifiOff,
+  Search, Share2,
 } from 'lucide-react-native';
 import {
-  Banner, Body, Btn, Card, Chip, EmptyState, Eyebrow, H2, IconButton, Row,
+  Banner, Body, Btn, Card, Chip, EmptyState, H2, IconButton, Row,
   Screen, SegmentedControl, VerdictBadge,
 } from '../../components/common/ui';
 import { errorMessage, formatDateTime, relativeTime } from '../../components/common/sections';
@@ -181,22 +181,11 @@ export default function SavedReportsScreen() {
   return (
     <Screen>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Saved reports</Eyebrow>
         <H2>Your reports, offline</H2>
         <Body muted>
-          {items.length} report{items.length === 1 ? '' : 's'} on this device ·{' '}
-          {bookmarked.length} bookmarked. Browsing, searching and text export
-          need no connection.
+          {items.length} reports · {bookmarked.length} bookmarked
         </Body>
       </View>
-
-      <Row style={{ gap: space(8) }}>
-        <WifiOff color={c.ok} size={16} />
-        <Body muted style={{ ...typeScale.caption, flex: 1 }}>
-          Offline-ready: reports are stored on this device. Only PDF export
-          asks the backend.
-        </Body>
-      </Row>
 
       <SegmentedControl<Tab>
         value={tab}

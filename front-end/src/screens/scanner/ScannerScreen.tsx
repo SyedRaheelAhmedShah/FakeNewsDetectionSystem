@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  ChevronDown,
   Eraser,
   FileUp,
   Link2,
@@ -33,6 +34,8 @@ import { space, tokens, typeScale, useTheme } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { addScan, setCategory, setDraft } from '../../store/slices/historySlice';
 import { isUrlInput, submitClaim } from '../../services/submissionService';
+import { isGuestLimitError } from '../../services/guest';
+import { OFFLINE_MESSAGE, isOfflineError } from '../../services/serverStatus';
 import type { VerifyStage } from '../../services/submissionService';
 import type { PickedFile } from '../../types';
 
@@ -80,6 +83,9 @@ export default function ScannerScreen() {
   const dispatch = useAppDispatch();
   const { weights, autoVerify } = useAppSelector(s => s.settings);
   const { draft, category } = useAppSelector(s => s.history);
+  // Admin keeps the old Verify screen. Guest/User get the simple one.
+  const isAdmin = useAppSelector(s => s.auth.user?.role === 'admin');
+  const [categoryOpen, setCategoryOpen] = useState(false);
 
   const [mode, setMode] = useState<Mode>('text');
   const [url, setUrl] = useState('');
@@ -142,7 +148,18 @@ export default function ScannerScreen() {
       } catch (e) {
         if (store.getState().auth.sessionGeneration !== generation) return;
         const kind = (e as { kind?: string })?.kind;
-        if (kind === 'cancelled' || controller.signal.aborted) {
+        if (isOfflineError(e)) {
+          setError(OFFLINE_MESSAGE);
+          Alert.alert('No internet', OFFLINE_MESSAGE);
+        } else if (isGuestLimitError(e)) {
+          Alert.alert('Sign up to continue',
+            'You used your 3 guest searches. Sign up or log in to keep searching.',
+            [
+              { text: 'Later', style: 'cancel' },
+              { text: 'Log in', onPress: () => nav.navigate('Login') },
+              { text: 'Sign up', onPress: () => nav.navigate('Signup') },
+            ]);
+        } else if (kind === 'cancelled' || controller.signal.aborted) {
           setCancelled(true);
         } else if (kind === 'timeout') {
           setError(
@@ -245,12 +262,7 @@ export default function ScannerScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen>
         <View style={{ gap: space(4) }}>
-          <Eyebrow>Scanner</Eyebrow>
           <Body style={{ ...typeScale.h1 }}>Verify a claim</Body>
-          <Body muted>
-            Evidence is retrieved from real sources; the verdict is Likely Real, Likely False
-            or Unverified when evidence is insufficient.
-          </Body>
         </View>
 
         <SegmentedControl<Mode>
@@ -270,12 +282,46 @@ export default function ScannerScreen() {
 
         <SectionCard
           title={mode === 'text' ? 'Claim text' : mode === 'url' ? 'Article URL' : 'Document or media file'}
-          subtitle={
-            mode === 'text'
-              ? 'Paste the claim or news text. Long-press the box to paste.'
-              : mode === 'url'
-                ? 'The backend fetches the page and extracts its text before verifying.'
-                : 'The backend extracts text (OCR / transcription where needed), then verifies it.'
+          action={
+            isAdmin ? null : (
+              <Row style={{ gap: space(8), alignItems: 'center' }}>
+                <Pressable
+                  onPress={() => setCategoryOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Category: ${category}. Tap to change`}
+                  hitSlop={6}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: space(4),
+                    minHeight: 36,
+                    paddingHorizontal: space(10),
+                    borderWidth: tokens.border.thin,
+                    borderColor: c.line,
+                    borderRadius: tokens.radius.md,
+                    opacity: pressed ? tokens.opacity.pressed : 1,
+                  })}>
+                  <Body style={{ ...typeScale.buttonSmall, color: c.pri }}>{category}</Body>
+                  <ChevronDown color={c.pri} size={tokens.size.iconSmall} />
+                </Pressable>
+                <Pressable
+                  onPress={clearAll}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear"
+                  hitSlop={6}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: space(4),
+                    minHeight: 36,
+                    paddingHorizontal: space(8),
+                    opacity: pressed ? tokens.opacity.pressed : 1,
+                  })}>
+                  <Eraser color={c.muted} size={tokens.size.iconSmall} />
+                  <Body style={{ ...typeScale.buttonSmall, color: c.muted }}>Clear</Body>
+                </Pressable>
+              </Row>
+            )
           }>
           {mode === 'text' ? (
             <>
@@ -288,12 +334,10 @@ export default function ScannerScreen() {
                 placeholder="Enter or paste a claim…"
                 placeholderTextColor={c.muted}
                 accessibilityLabel="Claim text to verify"
-                style={[inputStyle, { minHeight: tokens.touch * 3.4, textAlignVertical: 'top' }]}
+                contextMenuHidden={false}
+                style={[inputStyle, { minHeight: tokens.touch * (isAdmin ? 3.4 : 4.8), textAlignVertical: 'top' }]}
               />
               <Row style={{ justifyContent: 'space-between' }}>
-                <Body muted style={typeScale.caption}>
-                  Draft is saved on this device.
-                </Body>
                 <Body
                   style={{
                     ...typeScale.caption,
@@ -306,17 +350,15 @@ export default function ScannerScreen() {
               {draft.trim().length > 0 && draft.trim().length < 25 ? (
                 <Banner
                   tone="info"
-                  message="Very short claims often return Unverified — adding who, where and when helps the evidence search."
+                  message="Very short claim. Add who, where and when."
                 />
               ) : null}
+              {isAdmin ? (
               <View style={{ gap: space(8) }}>
                 <Row style={{ gap: space(6) }}>
                   <Sparkles color={c.muted} size={tokens.size.iconSmall} />
-                  <Eyebrow>Demo samples — tap to try</Eyebrow>
+                  <Eyebrow>Demo samples</Eyebrow>
                 </Row>
-                <Body muted style={typeScale.caption}>
-                  Sample claims for testing the flow; VeriCheck makes no claim about them here.
-                </Body>
                 {SAMPLE_CLAIMS.map(sample => (
                   <Chip
                     key={sample}
@@ -328,6 +370,7 @@ export default function ScannerScreen() {
                   />
                 ))}
               </View>
+              ) : null}
             </>
           ) : null}
 
@@ -346,6 +389,7 @@ export default function ScannerScreen() {
                 placeholder="https://example.com/news-article"
                 placeholderTextColor={c.muted}
                 accessibilityLabel="Article URL to verify"
+                contextMenuHidden={false}
                 style={[
                   inputStyle,
                   { minHeight: tokens.touch, borderColor: urlError ? c.bad : c.line },
@@ -355,12 +399,7 @@ export default function ScannerScreen() {
                 <Body style={{ ...typeScale.caption, color: c.bad }}>
                   {urlError}
                 </Body>
-              ) : (
-                <Body muted style={typeScale.caption}>
-                  Only public http(s) pages are fetched. If the page cannot be read, you will
-                  get an honest error — never a guessed verdict.
-                </Body>
-              )}
+) : null}
             </>
           ) : null}
 
@@ -369,10 +408,11 @@ export default function ScannerScreen() {
               file={file}
               onChange={setFile}
               disabled={busy}
-              note="The file is uploaded to the VeriCheck backend for text extraction (PDF/DOCX/TXT, image OCR, audio/video transcription where configured), then verified against retrieved evidence."
+              note="PDF, DOCX, TXT, image, audio or video."
             />
           ) : null}
 
+          {isAdmin ? (
           <View style={{ gap: space(8) }}>
             <Eyebrow>Category</Eyebrow>
             <PillRow>
@@ -387,10 +427,8 @@ export default function ScannerScreen() {
                 />
               ))}
             </PillRow>
-            <Body muted style={typeScale.caption}>
-              For organising your reports only — it does not change the verdict.
-            </Body>
           </View>
+          ) : null}
         </SectionCard>
 
         {busy ? (
@@ -398,7 +436,7 @@ export default function ScannerScreen() {
             <ProgressSteps
               steps={[...STAGES]}
               current={stage}
-              caption="Progress indication only: stages advance on a timer while the single backend request runs — this is not live telemetry, and no verdict exists until it finishes."
+              caption="Please wait. Checking can take some time."
             />
             <Btn
               title="Cancel verification"
@@ -439,14 +477,69 @@ export default function ScannerScreen() {
               disabled={!canSubmit}
               onPress={submit}
             />
-            <Btn
-              title="Clear"
-              variant="ghost"
-              iconNode={<Eraser color={c.muted} size={tokens.size.icon} />}
-              onPress={clearAll}
-            />
+            {isAdmin ? (
+              <Btn
+                title="Clear"
+                variant="ghost"
+                iconNode={<Eraser color={c.muted} size={tokens.size.icon} />}
+                onPress={clearAll}
+              />
+            ) : null}
           </>
         ) : null}
+
+        <Modal
+          visible={categoryOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setCategoryOpen(false)}>
+          <Pressable
+            accessibilityLabel="Close category list"
+            onPress={() => setCategoryOpen(false)}
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              padding: space(24),
+              backgroundColor: 'rgba(0,0,0,0.45)',
+            }}>
+            <View
+              style={{
+                gap: space(4),
+                padding: tokens.spacing.regular,
+                borderRadius: tokens.radius.md,
+                backgroundColor: c.surf,
+              }}>
+              <Body style={{ ...typeScale.h3, fontSize: tokens.type.subtitle }}>Category</Body>
+              {appConfig.categories.map(v => (
+                <Pressable
+                  key={v}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select category ${v}`}
+                  onPress={() => {
+                    dispatch(setCategory(v));
+                    setCategoryOpen(false);
+                  }}
+                  style={({ pressed }) => ({
+                    minHeight: tokens.touch,
+                    justifyContent: 'center',
+                    paddingHorizontal: space(10),
+                    borderRadius: tokens.radius.md,
+                    backgroundColor: category === v ? c.primarySoft : 'transparent',
+                    opacity: pressed ? tokens.opacity.pressed : 1,
+                  })}>
+                  <Body
+                    style={{
+                      ...typeScale.bodySmall,
+                      fontWeight: category === v ? '800' : '400',
+                      color: category === v ? c.pri : c.text,
+                    }}>
+                    {category === v ? `${v}  ✓` : v}
+                  </Body>
+                </Pressable>
+              ))}
+            </View>
+          </Pressable>
+        </Modal>
       </Screen>
     </KeyboardAvoidingView>
   );

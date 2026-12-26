@@ -15,7 +15,7 @@ import {
   ClipboardPaste, Link2, Mic, ScanSearch, Share2, Trash2, Volume2,
 } from 'lucide-react-native';
 import {
-  Banner, Body, Btn, Card, Chip, Eyebrow, H2, IconButton, Row, Screen,
+  Banner, Body, Btn, Card, Chip, H2, IconButton, Row, Screen,
 } from '../../components/common/ui';
 import { space, tokens, typeScale, useTheme } from '../../theme';
 import { useAppSelector } from '../../store/hooks';
@@ -154,14 +154,7 @@ export default function ShareIntakeScreen({
   return (
     <Screen>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Verify shared content</Eyebrow>
         <H2>Check a forwarded message</H2>
-        <Body muted>
-          Paste a WhatsApp forward, a social post, or a link. VeriCheck
-          extracts the claim and checks it against retrieved evidence —
-          reliable evidence outweighs writing-style signals, and weak
-          evidence stays Unverified.
-        </Body>
       </View>
 
       {notice ? (
@@ -280,9 +273,7 @@ export default function ShareIntakeScreen({
         </Row>
         {voiceUnavailable ? (
           <Body muted style={typeScale.caption}>
-            Voice is not installed in this build yet — it needs a native
-            speech module and an app rebuild. Typing and pasting work in
-            every language meanwhile.
+            Voice is not available yet. Typing and pasting work as usual.
           </Body>
         ) : null}
       </Card>

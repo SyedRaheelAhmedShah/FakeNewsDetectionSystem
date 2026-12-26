@@ -34,10 +34,13 @@ const confirm = yup
 export const loginSchema = yup.object({ email, password: yup.string().required('Password is required.') });
 export const signupSchema = yup.object({ name, email, password: newPassword, confirm });
 export const forgotSchema = yup.object({ email });
-export const resetSchema = yup.object({ password: newPassword, confirm });
-export const otpSchema = yup.object({
+export const resetSchema = yup.object({
+  email,
   code: yup
     .string()
-    .required('Code is required.')
-    .matches(new RegExp(`^\\d{${limits.otpDigits}}$`), `Enter ${limits.otpDigits} digits.`),
+    .trim()
+    .required('Enter the 6-digit code from your email.')
+    .matches(/^\d{6}$/, 'Code must be exactly 6 digits.'),
+  password: newPassword,
+  confirm,
 });

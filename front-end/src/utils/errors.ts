@@ -37,3 +37,13 @@ export function getErrorMessage(error: unknown, fallback: string, { trustMessage
   }
   return trustMessage && error instanceof Error && error.message ? error.message : fallback;
 }
+
+/** Simple login error for the user. No server or technical details. */
+export function loginErrorMessage(error: unknown): string {
+  const status = getHttpStatus(error);
+  if (status === 401) return 'Wrong email or password. Please try again.';
+  if (status === 423) return 'Account is locked for a short time. Please try again later.';
+  if (status === 429) return 'Too many tries. Please wait and try again.';
+  if (status) return 'Login failed. Please try again.';
+  return 'Cannot connect. Check your internet and try again.';
+}

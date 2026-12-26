@@ -6,7 +6,6 @@ import {
   Body,
   Btn,
   Card,
-  Eyebrow,
   H1,
   Screen,
 } from '../../components/common/ui';
@@ -68,8 +67,8 @@ export default function LearnScreen() {
           </H1>
           <Body muted style={{ textAlign: 'center' }}>
             {score >= 3
-              ? 'Sharp eyes on these hypothetical headlines — keep checking real claims against evidence.'
-              : 'Keep practising — patterns get easier to spot.'}
+              ? 'Good job.'
+              : 'Keep practising.'}
           </Body>
           <Btn
             title="Play again"
@@ -94,7 +93,6 @@ export default function LearnScreen() {
         }}
       >
         <View style={{ gap: space(4) }}>
-          <Eyebrow>Hypothetical practice quiz — illustrative only</Eyebrow>
           <H1>Real or Fake?</H1>
         </View>
         <View
@@ -113,53 +111,14 @@ export default function LearnScreen() {
         </View>
       </View>
       <Card style={{ gap: space(8) }}>
-        <Body>
-          Misinformation is inaccurate information, regardless of intent. Fake
-          news is fabricated content presented as news.
-        </Body>
-        <Body>
-          Misleading headlines may omit context. Check the full article, author,
-          date, original evidence and independent reliable sources.
-        </Body>
-        <Body>
-          Source credibility depends on transparent evidence and correction
-          practices. AI can make mistakes; independently verify important
-          claims.
-        </Body>
-      </Card>
-      <Card style={{ gap: space(8) }}>
         <Body style={{ fontWeight: '800' }}>How verification works</Body>
-        <Body>
-          1. Claims — your text is split into checkable claims.{'\n'}
-          2. Model — ML models score the writing style (real-looking vs
-          fake-looking). That score is not proof of truth.{'\n'}
-          3. Evidence — the backend searches news and fact-check sources for
-          evidence supporting or contradicting each claim.{'\n'}
-          4. Verdict — reliable evidence outweighs the model. Strong support
-          gives Likely Real, strong contradiction Likely False, and weak or
-          conflicting evidence gives Unverified instead of a forced answer.
-        </Body>
+        <Body>Claim → evidence search → verdict. Evidence outweighs model score.</Body>
       </Card>
       <Card style={{ gap: space(8) }}>
         <Body style={{ fontWeight: '800' }}>Honest limits</Body>
-        <Body>
-          Models are trained on past datasets (ISOT and WELFake) and tested on
-          a separate dataset (LIAR) to measure generalisation. Performance on
-          new topics, languages or short claims can be much lower than on the
-          training data, so treat model scores as a signal — and read the
-          linked evidence before sharing anything.
-        </Body>
-        <Body>
-          Source credibility guide: prefer primary sources and outlets that
-          name authors, cite documents, correct mistakes openly and are
-          corroborated independently. Be wary of anonymous pages, recycled
-          photos, emotional headlines and claims with no link to evidence.
-        </Body>
+        <Body>Models can be wrong. Read the linked evidence.</Body>
       </Card>
-      <Body muted>
-        The quiz below uses invented, hypothetical headlines for practice. It
-        is not live news and its answers are part of the scenario.
-      </Body>
+      <Body muted>Practice quiz — invented headlines.</Body>
       <Bar
         value={((i + (answered ? 1 : 0)) / QUIZ.length) * 100}
         color={c.pri2}

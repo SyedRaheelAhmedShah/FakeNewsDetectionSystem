@@ -1,14 +1,15 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { getApiBaseUrl } from '../../config';
 import { appConfig } from '../../config/app';
-import { requireApi } from '../../services/api';
+import { getValidAccessToken, requireApi } from '../../services/api';
 
 /**
  * RTK Query base API. The base URL is resolved per request from
  * config.getApiBaseUrl() so a Settings backend-URL change applies without
- * restarting. No Authorization header: the backend has no auth endpoints and
- * no API key may be sent from the app. Prefer services/backend.ts for the
- * typed verification endpoints; this exists for legacy injected endpoints.
+ * restarting. The Bearer access token is attached when signed in (refreshed
+ * proactively via services/api.ts); no API key may be sent from the app.
+ * Prefer services/backend.ts for the typed verification endpoints; this
+ * exists for legacy injected endpoints.
  */
 export const baseApi = createApi({
   reducerPath: 'serverApi',
@@ -26,8 +27,10 @@ export const baseApi = createApi({
     const request = fetchBaseQuery({
       baseUrl: getApiBaseUrl(),
       timeout: appConfig.timing.apiTimeout,
-      prepareHeaders: headers => {
+      prepareHeaders: async headers => {
         headers.set('Accept', 'application/json');
+        const token = await getValidAccessToken();
+        if (token) headers.set('Authorization', `Bearer ${token}`);
         return headers;
       },
     });

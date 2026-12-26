@@ -1,10 +1,9 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
-  Activity,
   Bookmark,
   ChevronRight,
   CircleCheck,
@@ -24,10 +23,7 @@ import {
   Btn,
   Chip,
   EmptyState,
-  Eyebrow,
   H1,
-  Pill,
-  PillRow,
   Row,
   Screen,
   Skeleton,
@@ -36,7 +32,6 @@ import {
 } from '../../components/common/ui';
 import {
   HeadlineItem,
-  Notice,
   SectionCard,
   StatGrid,
   StatTile,
@@ -44,12 +39,13 @@ import {
   useHeadlines,
   useHealth,
 } from '../../components/common/sections';
+import { ServerStatusDot } from '../../components/common/ServerStatusDot';
+import NotificationBell from '../../components/common/NotificationBell';
+import AdminDashboard from './AdminDashboard';
 import { appConfig } from '../../config/app';
-import { USE_MOCK, getApiBaseUrl } from '../../config';
+import { getApiBaseUrl } from '../../config';
 import { space, tokens, typeScale, useTheme, verdictColor } from '../../theme';
-import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import { setCategory } from '../../store/slices/historySlice';
-import { setHomeCategory } from '../../store/slices/settingsSlice';
+import { useAppSelector } from '../../store/hooks';
 import type { Verdict } from '../../types';
 
 const RECENT_LIMIT = 3;
@@ -60,13 +56,30 @@ export default function HomeScreen({
 }: BottomTabScreenProps<MainTabParamList, 'Home'>) {
   const { c } = useTheme();
   const rootNavigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
-  const dispatch = useAppDispatch();
   const items = useAppSelector(s => s.history.items);
   const bookmarkIds = useAppSelector(s => s.history.bookmarkIds);
-  const category = useAppSelector(s => s.settings.homeCategory);
   const [quickClaim, setQuickClaim] = useState('');
+  const adminOverviewRefresh = useRef<(() => Promise<void>) | null>(null);
 
-  const health = useHealth();
+  const isAdmin = useAppSelector(s => s.auth.user?.role === 'admin');
+
+  // Small server status dot on the far right of the Home top bar.
+  // Guest/User only; Admin keeps the full Backend status card below.
+  // This hook always runs. Only the header content changes by role,
+  // so switching guest/user/admin never changes the hooks order.
+  useLayoutEffect(() => {
+    navigation.setOptions?.({
+      headerRight: () => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <NotificationBell />
+          {isAdmin ? null : <ServerStatusDot />}
+        </View>
+      ),
+    });
+  }, [navigation, isAdmin]);
+
+  // Server status is for Admin only. Guest and User just check news.
+  const health = useHealth(isAdmin);
   const headlines = useHeadlines();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -81,19 +94,25 @@ export default function HomeScreen({
         focusedOnce.current = true;
         return;
       }
-      void healthRefresh();
-    }, [healthRefresh]),
+      if (isAdmin) void healthRefresh();
+    }, [healthRefresh, isAdmin]),
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([health.refresh(), headlines.refresh()]);
+      await Promise.all([
+        isAdmin ? health.refresh() : Promise.resolve(),
+        headlines.refresh(),
+        isAdmin && adminOverviewRefresh.current
+          ? adminOverviewRefresh.current()
+          : Promise.resolve(),
+      ]);
     } finally {
       setRefreshing(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [health.refresh, headlines.refresh]);
+  }, [health.refresh, headlines.refresh, isAdmin]);
 
   const recent = useMemo(
     () => [...items].sort((a, b) => b.ts - a.ts).slice(0, RECENT_LIMIT),
@@ -103,9 +122,6 @@ export default function HomeScreen({
   const real = useMemo(() => items.filter(i => i.status !== 'demo'), [items]);
   const countVerdict = (v: Verdict, legacy?: Verdict) =>
     real.filter(i => i.verdict === v || (legacy != null && i.verdict === legacy)).length;
-  const legacyCount = real.filter(
-    i => i.verdict === 'Verified' || i.verdict === 'Misleading',
-  ).length;
 
   const openScannerWith = useCallback(
     (claim: string) => {
@@ -118,22 +134,115 @@ export default function HomeScreen({
   const providerEntries = Object.entries(providers);
   const providersConfigured = providerEntries.filter(([, on]) => on).length;
 
+  // Card order: Admin keeps the old order. Guest/User see Your reports
+  // first, then Verify a claim below it.
+  const verifyCard = (
+      <SectionCard title="Verify a claim">
+        <TextInput
+          value={quickClaim}
+          onChangeText={setQuickClaim}
+          multiline
+          maxLength={appConfig.limits.claim}
+          placeholder="Paste claim here"
+          placeholderTextColor={c.muted}
+          accessibilityLabel="Claim to verify"
+          contextMenuHidden={false}
+          style={{
+            minHeight: tokens.touch * 1.6,
+            borderWidth: tokens.border.thin,
+            borderColor: c.line,
+            borderRadius: tokens.radius.md,
+            padding: tokens.spacing.regular,
+            fontSize: tokens.type.body,
+            lineHeight: tokens.lineHeight.body,
+            color: c.text,
+            backgroundColor: c.surfaceMuted,
+            textAlignVertical: 'top',
+          }}
+        />
+        <Btn
+          title="Verify Now"
+          iconNode={<ScanSearch color={c.onPrimary} size={tokens.size.icon} />}
+          disabled={!quickClaim.trim()}
+          onPress={() => {
+            openScannerWith(quickClaim.trim());
+            setQuickClaim('');
+          }}
+        />
+        {isAdmin ? (
+          <Btn
+            title="Explore: heatmap, topics, saved & more"
+            variant="secondary"
+            onPress={() => rootNavigation.navigate('Explore')}
+          />
+        ) : null}
+      </SectionCard>
+  );
+
+  const reportsCard = (
+      <SectionCard
+        title="Your reports"
+        action={
+          isAdmin ? null : (
+            <Pressable
+              onPress={() => rootNavigation.navigate('Explore')}
+              accessibilityRole="button"
+              accessibilityLabel="Explore"
+              hitSlop={8}
+              style={({ pressed }) => ({
+                minHeight: 36,
+                justifyContent: 'center',
+                opacity: pressed ? tokens.opacity.pressed : 1,
+              })}>
+              <Body style={{ ...typeScale.buttonSmall, color: c.pri }}>Explore</Body>
+            </Pressable>
+          )
+        }>
+        <StatGrid>
+          <StatTile
+            label="Likely Real"
+            color={verdictColor(c, 'Likely Real')}
+            value={countVerdict('Likely Real', 'Verified')}
+          />
+          <StatTile
+            label="Likely False"
+            color={verdictColor(c, 'Likely False')}
+            value={countVerdict('Likely False', 'Misleading')}
+          />
+          <StatTile
+            label="Unverified"
+            color={verdictColor(c, 'Unverified')}
+            value={countVerdict('Unverified')}
+            hint="Not enough evidence"
+          />
+          <StatTile
+            label="Saved"
+            color={c.pri}
+            value={bookmarkIds.length}
+            iconNode={<Bookmark color={c.pri} size={tokens.size.icon} />}
+            onPress={() => navigation.navigate('History')}
+          />
+        </StatGrid>
+      </SectionCard>
+  );
+
   return (
     <Screen refreshing={refreshing} onRefresh={() => void onRefresh()}>
       <View style={{ gap: space(4) }}>
-        <Eyebrow>Evidence-based fact checking</Eyebrow>
         <H1>VeriCheck</H1>
-        <Body muted>Check a claim before you share it.</Body>
       </View>
 
-      {USE_MOCK ? (
-        <Notice
-          tone="warning"
-          message="Demo sign-in is simulated on this device. Verification itself uses the real backend below."
+      {/* Admin Dashboard: Admin only, clearly different from User GUI */}
+      {isAdmin ? (
+        <AdminDashboard
+          onRegisterRefresh={refresh => {
+            adminOverviewRefresh.current = refresh;
+          }}
         />
       ) : null}
 
-      {/* Backend status */}
+      {/* Backend status: Admin only */}
+      {isAdmin ? (
       <SectionCard
         title="Backend status"
         subtitle={getApiBaseUrl()}
@@ -164,14 +273,11 @@ export default function HomeScreen({
               title="Backend unreachable"
               message={
                 health.error ??
-                'Could not reach the VeriCheck backend. Start FastAPI (uvicorn vericheck.backend.app:app --host 0.0.0.0 --port 8000), check the backend URL in Settings, then retry. Android emulator: http://10.0.2.2:8000.'
+                'Could not reach the VeriCheck backend. Start FastAPI (uvicorn vericheck.api.app:app --host 0.0.0.0 --port 8000), check the backend URL in Settings, then retry. Android emulator: http://10.0.2.2:8000.'
               }
               actionTitle="Retry connection"
               onAction={() => void health.refresh()}
             />
-            <Body muted style={typeScale.caption}>
-              Verification needs the backend — no verdict is guessed on the device.
-            </Body>
           </View>
         ) : (
           <View style={{ gap: space(10) }}>
@@ -202,91 +308,40 @@ export default function HomeScreen({
           </View>
         )}
       </SectionCard>
+      ) : null}
 
-      {/* Quick verify */}
-      <SectionCard title="Verify a claim" subtitle="Paste a claim, headline or message you received.">
-        <TextInput
-          value={quickClaim}
-          onChangeText={setQuickClaim}
-          multiline
-          maxLength={appConfig.limits.claim}
-          placeholder="e.g. The government has announced free electricity for all households from next month."
-          placeholderTextColor={c.muted}
-          accessibilityLabel="Claim to verify"
-          style={{
-            minHeight: tokens.touch * 1.6,
-            borderWidth: tokens.border.thin,
-            borderColor: c.line,
-            borderRadius: tokens.radius.md,
-            padding: tokens.spacing.regular,
-            fontSize: tokens.type.body,
-            lineHeight: tokens.lineHeight.body,
-            color: c.text,
-            backgroundColor: c.surfaceMuted,
-            textAlignVertical: 'top',
-          }}
-        />
-        <Btn
-          title="Verify Now"
-          iconNode={<ScanSearch color={c.onPrimary} size={tokens.size.icon} />}
-          disabled={!quickClaim.trim()}
-          onPress={() => {
-            openScannerWith(quickClaim.trim());
-            setQuickClaim('');
-          }}
-        />
-        <Btn
-          title="Open scanner (text, URL or file)"
-          variant="secondary"
-          onPress={() => navigation.navigate('Scanner')}
-        />
-        <Btn
-          title="Explore: heatmap, topics, saved & more"
-          variant="secondary"
-          onPress={() => rootNavigation.navigate('Explore')}
-        />
-      </SectionCard>
-
-      {/* Stats — real verdicts only */}
-      <SectionCard
-        title="Your reports"
-        subtitle={
-          legacyCount
-            ? `Demo records excluded. ${legacyCount} legacy record${legacyCount === 1 ? '' : 's'} counted under Likely Real / Likely False.`
-            : 'Demo records are excluded from these counts.'
-        }>
-        <StatGrid>
-          <StatTile
-            label="Likely Real"
-            color={verdictColor(c, 'Likely Real')}
-            value={countVerdict('Likely Real', 'Verified')}
-          />
-          <StatTile
-            label="Likely False"
-            color={verdictColor(c, 'Likely False')}
-            value={countVerdict('Likely False', 'Misleading')}
-          />
-          <StatTile
-            label="Unverified"
-            color={verdictColor(c, 'Unverified')}
-            value={countVerdict('Unverified')}
-            hint="Insufficient or conflicting evidence"
-          />
-          <StatTile
-            label="Saved"
-            color={c.pri}
-            value={bookmarkIds.length}
-            iconNode={<Bookmark color={c.pri} size={tokens.size.icon} />}
-            onPress={() => navigation.navigate('History')}
-          />
-        </StatGrid>
-      </SectionCard>
+      {isAdmin ? (
+        <>
+          {verifyCard}
+          {reportsCard}
+        </>
+      ) : (
+        <>
+          {reportsCard}
+          {verifyCard}
+        </>
+      )}
 
       {/* Recent checks */}
       <SectionCard
         title="Recent checks"
         action={
-          items.length > RECENT_LIMIT ? (
+          <Row style={{ gap: space(14) }}>
+            {!isAdmin ? (
+              <Pressable
+                onPress={() => rootNavigation.navigate('Trending')}
+                accessibilityRole="button"
+                accessibilityLabel="Explore all recent news"
+                hitSlop={8}
+                style={({ pressed }) => ({
+                  minHeight: 36,
+                  justifyContent: 'center',
+                  opacity: pressed ? tokens.opacity.pressed : 1,
+                })}>
+                <Body style={{ ...typeScale.buttonSmall, color: c.pri }}>Explore</Body>
+              </Pressable>
+            ) : null}
+            {items.length > RECENT_LIMIT ? (
             <Pressable
               onPress={() => navigation.navigate('History')}
               accessibilityRole="button"
@@ -299,12 +354,13 @@ export default function HomeScreen({
               })}>
               <Body style={{ ...typeScale.buttonSmall, color: c.pri }}>See all</Body>
             </Pressable>
-          ) : null
+            ) : null}
+          </Row>
         }>
         {recent.length === 0 ? (
           <EmptyState
             title="No checks yet"
-            message="Verify a claim and it will appear here with its evidence report."
+            message="Check news and it will appear here."
             iconNode={<HistoryIcon color={c.muted} size={26} />}
             actionTitle="Verify your first claim"
             onAction={() => navigation.navigate('Scanner')}
@@ -349,7 +405,6 @@ export default function HomeScreen({
       {/* Top headlines */}
       <SectionCard
         title="Top headlines"
-        subtitle="Live headlines from the backend news feed. Tap one to verify it — a headline alone never decides a verdict."
         action={<Newspaper color={c.muted} size={tokens.size.icon} />}>
         {headlines.loading ? (
           <SkeletonRows rows={4} />
@@ -358,7 +413,7 @@ export default function HomeScreen({
             <Banner
               tone="warning"
               title="Headlines unavailable"
-              message={`${headlines.error} Headlines come from the backend, so they need the same connection as verification.`}
+              message="Please check your internet and try again."
               actionTitle="Retry"
               onAction={() => void headlines.refresh()}
             />
@@ -366,7 +421,7 @@ export default function HomeScreen({
         ) : !headlines.data?.length ? (
           <EmptyState
             title="No headlines right now"
-            message="The backend returned no headlines. This does not mean there is no news — try refreshing."
+            message="No headlines right now. Try refreshing."
             iconNode={<Newspaper color={c.muted} size={26} />}
             actionTitle="Refresh headlines"
             onAction={() => void headlines.refresh()}
@@ -390,32 +445,6 @@ export default function HomeScreen({
         />
       </SectionCard>
 
-      {/* Category shortcuts — set the scanner category, then open it. */}
-      <SectionCard
-        title="Start with a category"
-        subtitle="Categories organise your reports; they do not affect the verdict.">
-        <PillRow>
-          {appConfig.categories.map(v => (
-            <Pill
-              key={v}
-              label={v}
-              selected={category === v}
-              onPress={() => {
-                dispatch(setHomeCategory(v));
-                dispatch(setCategory(v));
-                navigation.navigate('Scanner');
-              }}
-            />
-          ))}
-        </PillRow>
-        <Row style={{ gap: space(8) }}>
-          <Activity color={c.muted} size={tokens.size.iconSmall} />
-          <Body muted style={{ flex: 1, ...typeScale.caption }}>
-            Verdicts come from retrieved evidence. The ML model only reports a writing-style
-            signal, shown separately in each report.
-          </Body>
-        </Row>
-      </SectionCard>
     </Screen>
   );
 }

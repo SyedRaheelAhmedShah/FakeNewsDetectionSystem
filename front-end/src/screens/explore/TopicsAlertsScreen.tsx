@@ -16,7 +16,7 @@ import {
   MessageCircle, RefreshCw, Search, Settings as SettingsIcon, Siren, Tags,
 } from 'lucide-react-native';
 import {
-  Banner, Body, Btn, Card, Chip, EmptyState, Eyebrow, H2, Pill, PillRow,
+  Banner, Body, Btn, Card, Chip, EmptyState, H2, Pill, PillRow,
   Row, Screen, SegmentedControl,
 } from '../../components/common/ui';
 import { errorMessage, formatDateTime, relativeTime } from '../../components/common/sections';
@@ -269,13 +269,7 @@ export default function TopicsAlertsScreen() {
   return (
     <Screen refreshing={refreshing} onRefresh={() => void refresh()}>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Topics & alerts</Eyebrow>
         <H2>Follow what matters</H2>
-        <Body muted>
-          Follow topics and areas to get alerted about new checks. Follows are
-          saved on this device now; alert delivery starts with the backend
-          phase.
-        </Body>
       </View>
 
       <SegmentedControl<Tab>
@@ -303,7 +297,7 @@ export default function TopicsAlertsScreen() {
             <Banner
               tone="info"
               title="Backend topics pending"
-              message="Showing the built-in topic and area list. Following works and is saved on this device; server-side follows and alerts arrive with the backend phase."
+              message="Follows are saved on this device."
             />
           ) : null}
           {syncNote ? (
@@ -386,7 +380,7 @@ export default function TopicsAlertsScreen() {
             <Card animate={false}>
               <EmptyState
                 title="Alerts: backend update pending"
-                message={`Your follows (${followedIds.length} topic${followedIds.length === 1 ? '' : 's'}/area${followedIds.length === 1 ? '' : 's'}${followedReportIds.length > 0 ? `, ${followedReportIds.length} report${followedReportIds.length === 1 ? '' : 's'}` : ''}) are saved on this device. The inbox fills when the backend alerts endpoint is implemented — no alerts are invented in the meantime.`}
+                message="No alerts yet."
                 iconNode={<Siren color={c.pri} size={26} />}
                 actionTitle="Follow topics"
                 onAction={() => setTab('topics')}
@@ -408,7 +402,7 @@ export default function TopicsAlertsScreen() {
             <Card animate={false}>
               <EmptyState
                 title="No alerts yet"
-                message="When a followed topic, area, or report gets a new check or update, it will appear here."
+                message="New updates will appear here."
                 iconNode={<Bell color={c.pri} size={26} />}
                 actionTitle="Follow topics"
                 onAction={() => setTab('topics')}

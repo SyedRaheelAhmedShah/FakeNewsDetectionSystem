@@ -10,11 +10,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 export type Nav = NavigationProp<ParamListBase>;
 
 export type AuthParamList = {
-  ResetPassword: { email: string };
+  // devResetCode only in explicit backend local-dev mode; in-memory only.
+  ResetPassword: { email?: string; devResetCode?: string } | undefined;
   Login: undefined;
   Signup: undefined;
   ForgotPassword: undefined;
-  OTP: { email: string; purpose: 'signup' | 'forgot'; name?: string };
 };
 
 export type MainTabParamList = {
@@ -40,6 +40,7 @@ export type RootParamList = AuthParamList & {
   SourceProfile: { domain: string };
   Topics: undefined;
   Alerts: undefined;
+  Notifications: undefined;
   Saved: undefined;
   Heatmap: undefined;
   ShareIntake: { sharedText?: string } | undefined;

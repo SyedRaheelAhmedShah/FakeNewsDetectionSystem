@@ -1,22 +1,15 @@
 /**
- * Voice interface (speech-to-text + text-to-speech) — interface only.
+ * Voice interface (speech-to-text + text-to-speech).
  *
- * No native voice module is bundled in this build and no new dependency
- * was added, so every capability honestly reports 'not-installed' and
- * startListening/speak throw VoiceUnavailableError. The UI must show that
- * state (e.g. disable the mic/speaker buttons with the note below) rather
- * than pretending to listen or speak.
- *
- * To enable later (free/open-source, see docs/frontend_backend_contract.md
- * §Voice for the full native steps):
- *   - STT: @react-native-voice/voice
- *   - TTS: react-native-tts
- * Both need a native rebuild (this app is React Native CLI, so that means
- * rebuilding android/ios in Syed's existing project) plus microphone /
- * speech-recognition permissions. Only this file changes when they land:
- * getVoiceAvailability() then probes the native modules and
- * startListening/speak delegate to them.
+ * The native voice modules (@react-native-voice/voice for listening,
+ * react-native-tts for read-aloud) are NOT bundled in this build:
+ * their current releases use very old Android build files that can
+ * break this React Native version's build, so they were not added.
+ * This file checks for the native modules at runtime. If a future
+ * build links them, voice works through them. If they are missing,
+ * the app shows a simple message and typing keeps working. No crash.
  */
+import { NativeEventEmitter, NativeModules } from 'react-native';
 import type { DiscussLanguage } from '../types/discuss';
 import type {
   VoiceAvailability, VoiceAvailabilityReport, VoiceLanguage,
@@ -64,8 +57,8 @@ export class VoiceUnavailableError extends Error {
   constructor(capability: 'speech-to-text' | 'text-to-speech') {
     super(
       capability === 'speech-to-text'
-        ? 'Voice input is not available in this build: the speech-recognition native module is not installed yet.'
-        : 'Read-aloud is not available in this build: the text-to-speech native module is not installed yet.',
+        ? 'Voice input is not available yet. Please type your message.'
+        : 'Read-aloud is not available yet.',
     );
     this.name = 'VoiceUnavailableError';
     this.capability = capability;
@@ -77,48 +70,91 @@ export const isVoiceUnavailableError = (e: unknown): e is VoiceUnavailableError 
   || (e instanceof Error && e.name === 'VoiceUnavailableError');
 
 const NOT_INSTALLED_NOTE =
-  'Voice is not installed in this build yet. It needs a native module '
-  + '(@react-native-voice/voice for speech-to-text, react-native-tts for '
-  + 'read-aloud) and an app rebuild — typing and reading on screen work as usual.';
+  'Voice is not available yet in this app build. Please type your message.';
+
+/** Native modules, only present if a future build links them. */
+function speechModule(): any {
+  return (NativeModules as any)?.RCTVoice ?? null;
+}
+function ttsModule(): any {
+  return (NativeModules as any)?.TextToSpeech ?? null;
+}
 
 /**
- * Probe voice capability. Today this always reports 'not-installed'
- * because no native voice module ships in the build; it never guesses
- * 'available'.
+ * Probe voice capability honestly. Reports 'available' only when the
+ * native module is really linked in this build.
  */
 export async function getVoiceAvailability(): Promise<VoiceAvailabilityReport> {
+  const stt = speechModule() ? 'available' : 'not-installed';
+  const tts = ttsModule() ? 'available' : 'not-installed';
   return {
-    speechToText: 'not-installed',
-    textToSpeech: 'not-installed',
-    note: NOT_INSTALLED_NOTE,
+    speechToText: stt,
+    textToSpeech: tts,
+    note: stt === 'available' && tts === 'available' ? '' : NOT_INSTALLED_NOTE,
   };
 }
 
 /**
  * Listen once and resolve with the recognised text.
- * Throws VoiceUnavailableError until the native STT module is installed.
+ * Throws VoiceUnavailableError when the native module is not linked,
+ * so the UI can show a simple message and typing still works.
  */
 export async function startListening(
   language: VoiceLanguage | DiscussLanguage = 'en',
 ): Promise<string> {
-  voiceLocaleFor(language); // locale the native engine will receive
-  throw new VoiceUnavailableError('speech-to-text');
+  const voice = speechModule();
+  if (!voice?.startSpeech) throw new VoiceUnavailableError('speech-to-text');
+  const locale = voiceLocaleFor(language);
+  return new Promise<string>((resolve, reject) => {
+    const emitter = new NativeEventEmitter(voice);
+    const subs: { remove: () => void }[] = [];
+    const done = (fn: () => void) => {
+      subs.forEach(sub => sub.remove());
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(
+      () => done(() => reject(new VoiceUnavailableError('speech-to-text'))),
+      30000,
+    );
+    subs.push(
+      emitter.addListener('onSpeechResults', (event: any) => {
+        const text = event?.value?.[0] ?? '';
+        done(() => resolve(String(text)));
+      }),
+      emitter.addListener('onSpeechError', () =>
+        done(() => reject(new VoiceUnavailableError('speech-to-text'))),
+      ),
+    );
+    voice.startSpeech(locale, { REQUEST_PERMISSIONS_AUTO: true }, (error: unknown) => {
+      if (error) done(() => reject(new VoiceUnavailableError('speech-to-text')));
+    });
+  });
 }
 
 /**
  * Speak text aloud in the given language.
- * Throws VoiceUnavailableError until the native TTS module is installed.
+ * Throws VoiceUnavailableError when the native module is not linked.
  */
 export async function speak(
   text: string,
   language: VoiceLanguage | DiscussLanguage = 'en',
 ): Promise<void> {
-  if (!text.trim()) throw new VoiceUnavailableError('text-to-speech');
-  voiceLocaleFor(language); // locale the native engine will receive
-  throw new VoiceUnavailableError('text-to-speech');
+  const tts = ttsModule();
+  if (!text.trim() || !tts?.speak) throw new VoiceUnavailableError('text-to-speech');
+  try {
+    await tts.setDefaultLanguage?.(voiceLocaleFor(language));
+  } catch {
+    // Language not on this device; speak with the default voice.
+  }
+  await tts.speak(text, {});
 }
 
-/** Stop any in-progress speech. Safe no-op while TTS is not installed. */
+/** Stop any in-progress speech. Safe no-op when TTS is not linked. */
 export async function stopSpeaking(): Promise<void> {
-  // Nothing can be speaking yet; becomes Tts.stop() once react-native-tts lands.
+  try {
+    await ttsModule()?.stop?.();
+  } catch {
+    // Nothing to stop.
+  }
 }

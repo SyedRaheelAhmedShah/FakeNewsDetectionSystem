@@ -18,7 +18,7 @@ import {
   ShieldCheck, TrendingUp,
 } from 'lucide-react-native';
 import {
-  Banner, Bar, Body, Btn, Card, Chip, EmptyState, Eyebrow, H2, Row, Screen,
+  Banner, Bar, Body, Btn, Card, Chip, EmptyState, H2, Row, Screen,
 } from '../../components/common/ui';
 import { errorMessage, formatDateTime, formatPercent, humanize } from '../../components/common/sections';
 import { space, tokens, typeScale, useTheme } from '../../theme';
@@ -228,19 +228,13 @@ export default function SourceProfileScreen({ domain: domainProp }: { domain?: s
     return (
       <Screen>
         <View style={{ gap: space(6) }}>
-          <Eyebrow>Source profiles</Eyebrow>
           <H2>Pick a source</H2>
-          <Body muted>
-            Profiles are built from the evidence in your saved reports: how
-            often a source supported, contradicted, or added context to
-            checked claims, and its credibility over time.
-          </Body>
         </View>
         {knownDomains.length === 0 ? (
           <Card animate={false}>
             <EmptyState
               title="No sources in your reports yet"
-              message="Verify a claim with retrieved evidence first — its sources will appear here with credibility profiles."
+              message="Verify a claim first."
               iconNode={<Newspaper color={c.pri} size={26} />}
               actionTitle="Verify a claim"
               onAction={() => nav.navigate('Scanner')}
@@ -316,7 +310,6 @@ export default function SourceProfileScreen({ domain: domainProp }: { domain?: s
   return (
     <Screen refreshing={refreshing} onRefresh={() => void loadBackend(true)}>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Source profile</Eyebrow>
         <H2>{profile?.publisher ?? domain}</H2>
         <Body muted>{domain}</Body>
         <Row style={{ flexWrap: 'wrap', gap: space(8) }}>
@@ -341,7 +334,7 @@ export default function SourceProfileScreen({ domain: domainProp }: { domain?: s
         <Banner
           tone="info"
           title="Backend profile pending"
-          message="Showing the profile computed on-device from your saved reports only. The backend aggregate across all checked reports arrives with the backend phase."
+          message="Profile from your saved reports."
         />
       ) : null}
       {backendState === 'error' && backendError ? (
@@ -365,7 +358,7 @@ export default function SourceProfileScreen({ domain: domainProp }: { domain?: s
         <Card animate={false}>
           <EmptyState
             title="No data for this source yet"
-            message={`"${domain}" has not appeared as evidence in ${backendState === 'live' ? 'any backend report' : 'your saved reports'} yet, so there is no credibility score to show. Scores are never invented.`}
+            message="No credibility score yet for this source."
             iconNode={<ShieldCheck color={c.pri} size={26} />}
             actionTitle="Verify a claim"
             onAction={() => nav.navigate('Scanner')}

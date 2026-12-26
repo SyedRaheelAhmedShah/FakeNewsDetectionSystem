@@ -15,7 +15,7 @@ import {
   Newspaper, RefreshCw, Scale, Waypoints,
 } from 'lucide-react-native';
 import {
-  Banner, Body, Btn, Card, Chip, EmptyState, Eyebrow, H2, Row, Screen,
+  Banner, Body, Btn, Card, Chip, EmptyState, H2, Row, Screen,
   VerdictBadge,
 } from '../../components/common/ui';
 import { errorMessage, formatDateTime, relativeTime } from '../../components/common/sections';
@@ -135,12 +135,11 @@ export default function TimelineScreen({ resultId }: { resultId?: string }) {
   if (!analysis) {
     return (
       <Screen>
-        <Eyebrow>Claim timeline</Eyebrow>
         <H2>How a claim unfolded</H2>
         <Card animate={false}>
           <EmptyState
             title="No report to build a timeline from"
-            message="Verify a claim first. Its timeline is built from the saved report — the claim, the evidence retrieved, any fact-checks, and the verdict — with backend updates merged in when they exist."
+            message="Verify a claim first."
             iconNode={<Waypoints color={c.pri} size={26} />}
             actionTitle="Verify a claim"
             onAction={() => nav.navigate('Scanner')}
@@ -159,7 +158,6 @@ export default function TimelineScreen({ resultId }: { resultId?: string }) {
   return (
     <Screen refreshing={refreshing} onRefresh={() => void loadBackend(true)}>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Claim timeline</Eyebrow>
         <H2>How this claim unfolded</H2>
         <Body muted numberOfLines={3}>
           {analysis.text}
@@ -181,7 +179,7 @@ export default function TimelineScreen({ resultId }: { resultId?: string }) {
         <Banner
           tone="info"
           title="Backend timeline pending"
-          message="Showing the timeline derived on-device from your saved report. Cross-report events (first appearance, later fact-checks, verdict updates) arrive when the backend timeline endpoint is implemented — nothing here is guessed."
+          message="Timeline from your saved report."
         />
       ) : null}
       {backendState === 'error' && backendError ? (
@@ -205,7 +203,7 @@ export default function TimelineScreen({ resultId }: { resultId?: string }) {
         <Card animate={false}>
           <EmptyState
             title="No timeline events yet"
-            message="This report has no dated claim, evidence, or verdict events to place on a timeline. Opening the full report may load its evidence, after which events appear here."
+            message="No dated events in this report."
             iconNode={<Waypoints color={c.pri} size={26} />}
             actionTitle="Open full report"
             onAction={() => nav.navigate('ScanResult', { resultId: analysis.id })}

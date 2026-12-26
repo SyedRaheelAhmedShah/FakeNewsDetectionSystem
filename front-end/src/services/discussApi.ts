@@ -4,11 +4,11 @@
  * next phase; until then every call fails with ApiError and the UI shows a
  * clear "backend update pending" state — nothing is faked locally.
  *
- * Identity: the backend has no accounts yet, so the app sends a stable,
- * anonymous per-device id + the local profile display name. The contract
- * requires the backend to replace this with real auth before public launch
- * and to never trust client-supplied identity for moderation decisions.
- * No API keys are sent from the app.
+ * Identity: the API client sends the Bearer access token when signed in
+ * (real server account), plus a stable per-device id + display name headers
+ * the discuss contract uses for anonymous/legacy identity. The backend must
+ * prefer the authenticated user and never trust client-supplied identity
+ * for moderation decisions. No API keys are sent from the app.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {

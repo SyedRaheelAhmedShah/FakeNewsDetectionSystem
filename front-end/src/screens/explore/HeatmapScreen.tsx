@@ -14,7 +14,7 @@ import { useNavigation } from '@react-navigation/native';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { Eye, EyeOff, Flame, Lock, MapPin } from 'lucide-react-native';
 import {
-  Banner, Bar, Body, Btn, Card, Chip, EmptyState, Eyebrow, H2, Pill,
+  Banner, Bar, Body, Btn, Card, Chip, EmptyState, H2, Pill,
   PillRow, Row, Screen,
 } from '../../components/common/ui';
 import { errorMessage } from '../../components/common/sections';
@@ -188,13 +188,7 @@ export default function HeatmapScreen() {
   return (
     <Screen refreshing={refreshing} onRefresh={() => void load(true)}>
       <View style={{ gap: space(6) }}>
-        <Eyebrow>Misinformation heatmap</Eyebrow>
         <H2>Where false claims cluster</H2>
-        <Body muted>
-          Aggregated counts of checked claims in coarse areas around a place
-          you pick. A heat zone shows where misinformation is being checked —
-          it never labels a place or its people, and it is not a verdict.
-        </Body>
       </View>
 
       <Card animate={false} style={{ gap: space(12) }}>
@@ -246,7 +240,7 @@ export default function HeatmapScreen() {
         <Card animate={false}>
           <EmptyState
             title="Heatmap: backend update pending"
-            message="The zone aggregation endpoint is not implemented yet, so there is no real heatmap data to show. You can preview the layout with clearly labelled demo zones, or follow this area to be alerted when it goes live."
+            message="No real heatmap data yet."
             iconNode={<Flame color={c.pri} size={26} />}
             actionTitle="Preview demo layout"
             onAction={() => setShowDemo(true)}
@@ -268,7 +262,7 @@ export default function HeatmapScreen() {
         <Banner
           tone="warning"
           title="DEMO preview — sample data"
-          message="These zones and numbers are invented for layout preview only and say nothing about any real place. Real zones appear when the backend heatmap endpoint is implemented."
+          message="Demo zones only — not real data."
           actionTitle="Hide demo"
           onAction={() => setShowDemo(false)}
         />
@@ -278,7 +272,7 @@ export default function HeatmapScreen() {
         <Card animate={false}>
           <EmptyState
             title="No zones in this radius yet"
-            message={`No checked claims are aggregated within ${radiusKm} km of ${preset.label} yet. Try a wider radius, or verify a claim from this area to start the picture.`}
+            message="No checked claims in this area yet."
             iconNode={<Flame color={c.pri} size={26} />}
             actionTitle="Verify a claim"
             onAction={() => nav.navigate('Scanner')}

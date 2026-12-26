@@ -1,7 +1,7 @@
 /**
  * Backend history/reports (GET /history, GET /report/{id},
- * DELETE /history/{id}). There is no report token or session: the backend
- * has no auth, so history is the server's history, not per-user. The legacy
+ * DELETE /history/{id}). When signed in, the API client sends the Bearer
+ * token and the backend returns only this user's records. The legacy
  * `email` argument is accepted for signature compatibility and ignored.
  */
 import type { Analysis } from '../types';
@@ -9,7 +9,7 @@ import { ApiError, RequestOptions } from './api';
 import { analysisFromReport } from './adapter';
 import { deleteHistoryItem, getHistory, getReport } from './backend';
 
-/** @deprecated No auth on the backend; always empty. Kept for old imports. */
+/** @deprecated Bearer auth is added by services/api.ts. Kept for old imports. */
 export async function reportHeaders(_email?: string): Promise<Record<string, string>> {
   return {};
 }

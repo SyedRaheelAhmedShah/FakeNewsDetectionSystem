@@ -11,6 +11,19 @@
  */
 import type { Analysis, ClaimUI, HeadlineUI, HealthUI, ModelAnalysisUI, PickedFile, VerifyReportUI } from '../types';
 import { apiDelete, apiGet, apiPost, ApiError, RequestOptions } from './api';
+import { getAccessToken } from './authTokens';
+import { getGuestId } from './guest';
+
+/** Guest searches carry a guest id so the backend can count them.
+ *  Logged-in users send their token instead and are not limited. */
+async function guestHeaders(opts?: RequestOptions): Promise<RequestOptions> {
+  if (getAccessToken()) return opts ?? {};
+  try {
+    return { ...opts, headers: { ...opts?.headers, 'X-Guest-Id': await getGuestId() } };
+  } catch {
+    return opts ?? {};
+  }
+}
 import {
   AdapterValidationError, analysisFromHistorySummary, mapClaimsResponse,
   mapExtraction, mapHeadlines, mapHealth, mapHistorySummaries, mapModelAnalysis,
@@ -138,7 +151,7 @@ export async function verifyText(
   const { maxQueries, ...rest } = opts ?? {};
   const data = await apiPost<unknown>('/verify',
     { text: cleanText(text), ...(maxQueries ? { max_queries: maxQueries } : {}) },
-    { timeoutMs: TIMEOUTS.verify, ...rest });
+    { timeoutMs: TIMEOUTS.verify, ...(await guestHeaders(rest)) });
   return map(() => mapVerifyReport(data));
 }
 
@@ -148,12 +161,12 @@ export async function verifyUrl(
   const { maxQueries, ...rest } = opts ?? {};
   const data = await apiPost<unknown>('/verify/url',
     { url: cleanUrl(url), ...(maxQueries ? { max_queries: maxQueries } : {}) },
-    { timeoutMs: TIMEOUTS.verify, ...rest });
+    { timeoutMs: TIMEOUTS.verify, ...(await guestHeaders(rest)) });
   return map(() => mapVerifyReport(data));
 }
 
 export async function verifyFile(file: PickedFile, opts?: RequestOptions): Promise<VerifyReportUI> {
-  const data = await apiPost<unknown>('/verify/file', fileFormData(file), { timeoutMs: TIMEOUTS.verifyFile, ...opts });
+  const data = await apiPost<unknown>('/verify/file', fileFormData(file), { timeoutMs: TIMEOUTS.verifyFile, ...(await guestHeaders(opts)) });
   return map(() => mapVerifyReport(data));
 }
 

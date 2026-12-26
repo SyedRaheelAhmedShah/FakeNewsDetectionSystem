@@ -114,7 +114,7 @@ describe('voice interface (honest not-installed state)', () => {
     const availability = await getVoiceAvailability();
     expect(availability.speechToText).toBe('not-installed');
     expect(availability.textToSpeech).toBe('not-installed');
-    expect(availability.note).toContain('not installed');
+    expect(availability.note).toContain('Voice is not available yet');
     await expect(startListening('ur')).rejects.toBeInstanceOf(VoiceUnavailableError);
     await expect(speak('Salaam', 'ur')).rejects.toBeInstanceOf(VoiceUnavailableError);
     await expect(stopSpeaking()).resolves.toBeUndefined();

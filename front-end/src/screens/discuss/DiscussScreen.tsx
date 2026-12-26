@@ -15,7 +15,8 @@ import {
   Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text,
   TextInput, View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   Award, Bell, BellRing, Bookmark, ChevronDown, ChevronUp, Copy,
@@ -23,17 +24,16 @@ import {
   Mic, Send, Share2, ShieldCheck, Sparkles, ThumbsDown, ThumbsUp, Trash2,
   Users, Volume2, X,
 } from 'lucide-react-native';
-import Slider from '../../components/common/Slider';
 import { Notice, relativeTime } from '../../components/common/sections';
 import {
-  Banner, Body, Btn, Card, Chip, EmptyState, Eyebrow, H2, IconButton,
+  Banner, Body, Btn, Card, Chip, EmptyState, H2, IconButton,
   Pill, PillRow, SegmentedControl, VerdictBadge,
 } from '../../components/common/ui';
 import type { RootParamList } from '../../navigation/types';
 import {
   CHAT_MAX_CHARS, COMMENT_MAX_CHARS, SUGGESTED_QUESTIONS, countComments,
-  formatDistance, isBackendPendingError, localReportAnswer, radiusFromSlider,
-  sliderFromRadius, sortComments, validateCommentText,
+  formatDistance, isBackendPendingError, localReportAnswer,
+  sortComments, validateCommentText,
 } from '../../services/discuss';
 import {
   deleteComment, discussChat, getNearbyComments, getNearbySummary,
@@ -42,9 +42,7 @@ import {
 } from '../../services/discussApi';
 import type { ReportReason } from '../../services/discussApi';
 import { isRtlText, languageLabel, resolveLanguage } from '../../services/language';
-import {
-  AREA_PRESETS, locationFromPreset, requestLocationPermission,
-} from '../../services/location';
+import { AREA_PRESETS, locationFromPreset } from '../../services/location';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import {
   castVote, getCommunityVote, getMyReputation, reputationLevel, votePercentages,
@@ -53,7 +51,7 @@ import type { CommunityVote, Reputation } from '../../types/features';
 import { speak, startListening } from '../../services/voice';
 import { toggleBookmark } from '../../store/slices/historySlice';
 import {
-  setChatLanguage, setDefaultRadiusKm, toggleFollowReport,
+  setChatLanguage, setCity, setDefaultRadiusKm, toggleFollowReport,
 } from '../../store/slices/settingsSlice';
 import { space, tokens, typeScale, useTheme, verdictSoft } from '../../theme';
 import { dimension } from '../../theme/tokens';
@@ -68,6 +66,49 @@ type DiscussTab = 'ai' | 'nearby';
 let sequence = 0;
 const nextId = () => `${Date.now()}-${++sequence}`;
 
+/**
+ * Small fixed-height chip for the language / radius / suggestion rows.
+ * The shared Pill has no fixed height, so inside a horizontal ScrollView
+ * in this flex column it stretched to fill the row height (huge ovals).
+ * This chip always stays 34dp tall and centres itself in the row.
+ */
+function CompactChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress: () => void;
+}) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!selected }}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.compactChip,
+        {
+          backgroundColor: selected ? c.pri : c.surf,
+          borderColor: selected ? c.pri : c.line,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}>
+      <Text
+        numberOfLines={1}
+        style={{
+          ...typeScale.buttonSmall,
+          color: selected ? c.onPrimary : c.text,
+        }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 /* ------------------------------- entry / hub ------------------------------- */
 
 export default function DiscussScreen({ resultId }: { resultId?: string }) {
@@ -79,7 +120,7 @@ export default function DiscussScreen({ resultId }: { resultId?: string }) {
       <View style={styles.root}>
         <EmptyState
           title="Report not found on this device"
-          message="Open the report from History first, then tap Discuss. Discussions are attached to a verified report so the verdict and evidence stay pinned above the conversation."
+          message="Open a report from History, then tap Discuss."
         />
       </View>
     );
@@ -92,13 +133,7 @@ function DiscussHub({ results }: { results: Analysis[] }) {
   const { c } = useTheme();
   return (
     <View style={[styles.root, { backgroundColor: c.bg }]}>
-      <Eyebrow>Discuss</Eyebrow>
       <H2>Talk about a checked claim</H2>
-      <Body muted>
-        Pick a verified report to open its discussion: ask the AI about the
-        verdict and evidence in your language, or see what people near you
-        are saying within a radius you choose.
-      </Body>
       <FlatList
         data={results.slice(0, 30)}
         keyExtractor={r => r.id}
@@ -106,7 +141,7 @@ function DiscussHub({ results }: { results: Analysis[] }) {
         ListEmptyComponent={
           <EmptyState
             title="No reports yet"
-            message="Verify a claim first — its discussion, evidence and nearby comments will live here."
+            message="Verify a claim first."
           />
         }
         renderItem={({ item }) => (
@@ -149,7 +184,7 @@ function Discussion({ analysis }: { analysis: Analysis }) {
   return (
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: c.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <Card
         animate={false}
         style={[styles.pinned, { backgroundColor: verdictSoft(c, analysis.verdict) }]}>
@@ -183,20 +218,19 @@ function Discussion({ analysis }: { analysis: Analysis }) {
             </IconButton>
           </View>
         </View>
-        <Body style={typeScale.bodyStrong} numberOfLines={expanded ? 3 : 1}>{title}</Body>
-        {expanded ? (
-          <>
-            <Body muted numberOfLines={3}>{analysis.explanation}</Body>
-            <View style={styles.metaRow}>
+        <Body style={typeScale.bodyStrong} numberOfLines={expanded ? 2 : 1}>{title}</Body>
+        {expanded && (sourceCount > 0 || following || analysis.status === 'demo') ? (
+          <View style={styles.metaRow}>
+            {sourceCount > 0 ? (
               <Chip
                 label={`${sourceCount} evidence source${sourceCount === 1 ? '' : 's'}`}
                 color={c.pri}
                 iconNode={<ShieldCheck color={c.pri} size={14} />}
               />
-              {following ? <Chip label="Following" color={c.ok} /> : null}
-              {analysis.status === 'demo' ? <Chip label="DEMO report" color={c.warn} /> : null}
-            </View>
-          </>
+            ) : null}
+            {following ? <Chip label="Following" color={c.ok} /> : null}
+            {analysis.status === 'demo' ? <Chip label="DEMO report" color={c.warn} /> : null}
+          </View>
         ) : null}
       </Card>
 
@@ -261,6 +295,7 @@ function TypingIndicator() {
 
 function AiChatTab({ analysis }: { analysis: Analysis }) {
   const { c } = useTheme();
+  const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const identity = useAppSelector(s => ({
     displayName: s.auth.user?.name ?? 'VeriCheck user',
@@ -337,9 +372,7 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
           setBackendPending(true);
           appendLocalSummary(question, language);
         } else {
-          setError(
-            'Could not reach the chat service. You can still read a summary composed from this report.',
-          );
+          setError('Could not reach chat. Showing report summary.');
           appendLocalSummary(question, language);
         }
       } finally {
@@ -367,10 +400,11 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.languageRow}
+        style={styles.chipScroll}
+        contentContainerStyle={styles.chipRow}
         accessibilityLabel="Chat language">
         {DISCUSS_LANGUAGES.map(option => (
-          <Pill
+          <CompactChip
             key={option.code}
             label={option.code === 'auto' ? 'Auto' : option.nativeLabel}
             selected={selectedLanguage === option.code}
@@ -378,17 +412,8 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
           />
         ))}
       </ScrollView>
-      <Body muted>
-        {selectedLanguage === 'auto'
-          ? 'Auto-detect: write in English, Urdu, Roman Urdu, Spanish or another language and the reply follows your language.'
-          : `Replies will be in ${languageLabel(selectedLanguage)}. Verification itself runs in English; translation never changes the verdict.`}
-      </Body>
       {backendPending ? (
-        <Banner
-          tone="info"
-          title="Live AI chat: backend update pending"
-          message="Answers below are report summaries composed on this device from the saved evidence — not live AI. The multilingual chat endpoint is defined and will be connected next phase."
-        />
+        <Banner tone="info" message="Report summary — not live AI" />
       ) : null}
       {error ? <Notice tone="error" message={error} /> : null}
 
@@ -401,17 +426,7 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         ListEmptyComponent={
-          <View style={styles.emptyBlock}>
-            <Body muted>
-              Ask why this verdict was given, which sources support or
-              contradict it, or what is still unverified.
-            </Body>
-            <PillRow>
-              {SUGGESTED_QUESTIONS.map(q => (
-                <Pill key={q} label={q} onPress={() => void send(q)} />
-              ))}
-            </PillRow>
-          </View>
+          <Body muted style={styles.emptyText}>Ask about this report.</Body>
         }
         ListFooterComponent={busy ? <TypingIndicator /> : undefined}
         renderItem={({ item }) => (
@@ -419,14 +434,27 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
         )}
       />
 
-      {messages.length ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.languageRow}>
-          {SUGGESTED_QUESTIONS.map(q => (
-            <Pill key={q} label={q} onPress={() => void send(q)} />
-          ))}
-        </ScrollView>
-      ) : null}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipScroll}
+        contentContainerStyle={styles.chipRow}
+        accessibilityLabel="Suggested questions">
+        {SUGGESTED_QUESTIONS.map(q => (
+          <CompactChip key={q} label={q} onPress={() => void send(q)} />
+        ))}
+      </ScrollView>
 
+      <View
+        testID="chat-composer-bar"
+        style={[
+          styles.composerBar,
+          {
+            backgroundColor: c.surf,
+            borderTopColor: c.line,
+            paddingBottom: Math.max(insets.bottom, space(12)),
+          },
+        ]}>
       <View style={styles.composerRow}>
         <TextInput
           accessibilityLabel="Ask about this news"
@@ -435,14 +463,14 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
           editable={!busy}
           multiline
           maxLength={CHAT_MAX_CHARS}
-          placeholder="Ask in any language…"
+          placeholder="Ask a question…"
           placeholderTextColor={c.muted}
           style={[
             styles.composerInput,
             {
               color: c.text,
-              borderColor: c.line,
-              backgroundColor: c.surf,
+              borderColor: c.muted,
+              backgroundColor: c.surfaceMuted,
               textAlign: isRtlText(draft) ? 'right' : 'left',
             },
           ]}
@@ -456,8 +484,8 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
               .then(text => setDraft(text))
               .catch(() =>
                 Alert.alert(
-                  'Voice input not available on this build',
-                  'Speech recognition needs a native module (@react-native-voice/voice) added in your project build — steps are in the README. Typing works in every language meanwhile.',
+                  'Voice not available yet',
+                  'Voice input is not available yet. Please type your message.',
                 ),
               );
           }}>
@@ -471,7 +499,7 @@ function AiChatTab({ analysis }: { analysis: Analysis }) {
           <Send color={c.onPrimary} size={20} />
         </IconButton>
       </View>
-      <Body muted>{`${draft.length}/${CHAT_MAX_CHARS}`}</Body>
+      </View>
     </View>
   );
 }
@@ -499,9 +527,9 @@ function ChatBubble({
         },
       ]}>
       {!mine ? (
-        <Eyebrow>
+        <Body muted style={typeScale.caption}>
           {message.source === 'backend' ? 'VeriCheck AI' : 'Report summary · not live AI'}
-        </Eyebrow>
+        </Body>
       ) : null}
       <Text
         selectable
@@ -536,10 +564,7 @@ function ChatBubble({
             variant="ghost"
             onPress={() => {
               speak(message.text, message.language).catch(() =>
-                Alert.alert(
-                  'Listen not available on this build',
-                  'Text-to-speech needs a native module (react-native-tts) added in your project build — steps are in the README.',
-                ),
+                Alert.alert('Listen not available yet', 'Read-aloud is not available yet.'),
               );
             }}>
             <Volume2 color={c.muted} size={17} />
@@ -599,16 +624,22 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
   const { c } = useTheme();
   const dispatch = useAppDispatch();
   const identity = useAppSelector(s => ({
-    displayName: s.auth.user?.name ?? 'VeriCheck user',
+    displayName: s.auth.user?.name ?? (s.auth.guestMode ? 'Guest user' : 'VeriCheck user'),
   }));
   const preferredLanguage = useAppSelector(s => s.settings.chatLanguage);
   const translationMode = useAppSelector(s => s.settings.translationMode);
   const defaultRadius = useAppSelector(s => s.settings.defaultRadiusKm);
+  const savedArea = useAppSelector(s => s.settings.city);
 
   const [radius, setRadius] = useState<RadiusKm>(defaultRadius);
   const [sort, setSort] = useState<CommentSort>('newest');
-  const [location, setLocation] = useState<CoarseLocation | null>(null);
-  const [permissionNote, setPermissionNote] = useState('');
+  // Remembered area: select once, then comments near it show on every
+  // news. 'All' (the default) means no area selected yet.
+  const [location, setLocation] = useState<CoarseLocation | null>(() => {
+    const preset = AREA_PRESETS.find(p => p.label === savedArea);
+    return preset ? locationFromPreset(preset) : null;
+  });
+  const [areaHint, setAreaHint] = useState(false);
   const [state, setState] = useState<NearbyState>('idle');
   const [comments, setComments] = useState<DiscussComment[]>([]);
   const [summary, setSummary] = useState<NearbySummary | null>(null);
@@ -619,16 +650,32 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
   const [posting, setPosting] = useState(false);
   const [translations, setTranslations] = useState<Record<string, string>>({});
   const [showOriginal, setShowOriginal] = useState<Record<string, boolean>>({});
+  const [pollOffline, setPollOffline] = useState(false);
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const commentsListRef = useRef<FlatList<DiscussComment>>(null);
+  const commentsHeaderHeight = useRef(0);
 
   const load = useCallback(
-    async (loc: CoarseLocation, rad: RadiusKm, sortBy: CommentSort) => {
+    async (
+      loc: CoarseLocation,
+      rad: RadiusKm,
+      sortBy: CommentSort,
+      keep?: DiscussComment,
+    ) => {
       setState(prev => (prev === 'ready' ? prev : 'loading'));
       try {
         const [list, sum] = await Promise.all([
           getNearbyComments(analysis.id, { radiusKm: rad, location: loc, sort: sortBy }, identity),
           getNearbySummary(analysis.id, rad, loc, identity).catch(() => null),
         ]);
-        setComments(sortComments(list, sortBy));
+        // Never let a momentarily stale refetch hide the comment the
+        // user just posted; merge it in if the server list lacks it.
+        const merged =
+          keep && !list.some(cm => cm.id === keep.id)
+            ? [keep, ...list]
+            : list;
+        setComments(sortComments(merged, sortBy));
         setSummary(sum);
         setDemoMode(false);
         setState('ready');
@@ -647,14 +694,73 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, radius, sort]);
 
-  const requestMyLocation = useCallback(async () => {
-    const permission = await requestLocationPermission();
-    setPermissionNote(
-      permission === 'granted'
-        ? 'Location permission granted. Precise GPS needs a native geolocation module in your project build, so for now pick your approximate area below — only the area centre (rounded to ~1 km) is ever sent.'
-        : 'Location permission was not granted. No problem — pick your approximate area below instead. Your exact location is never shown to anyone.',
-    );
-  }, []);
+  // v10: reload when the screen regains focus (e.g. back from another
+  // account/session or another screen) so other accounts' comments on
+  // this news show even if the 5s poll was backing off.
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    const regained = focused && !wasFocused.current;
+    wasFocused.current = focused;
+    if (regained && location && !demoMode) void load(location, radius, sort);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused]);
+
+  // Near-real-time: while Nearby is open and focused, quietly re-check
+  // every 5 seconds. Draft/reply state is separate, so typing is never
+  // wiped; unchanged lists are not re-set, so scroll does not jump.
+  // Failures back off (5s, 10s, ... max 30s) with a short offline note.
+  useEffect(() => {
+    if (!location || demoMode || !focused) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const signature = (list: DiscussComment[]) =>
+      list
+        .map(cm => `${cm.id}:${cm.likeCount}:${cm.replyCount}:` +
+          cm.replies.map(r => `${r.id}:${r.likeCount}:${r.text}`).join(',') +
+          `:${cm.text}`)
+        .join('|');
+    const tick = async () => {
+      try {
+        const [list, sum] = await Promise.all([
+          getNearbyComments(analysis.id, { radiusKm: radius, location, sort }, identity),
+          getNearbySummary(analysis.id, radius, location, identity).catch(() => null),
+        ]);
+        if (stopped) return;
+        failures = 0;
+        setPollOffline(false);
+        const sorted = sortComments(list, sort);
+        setComments(prev =>
+          signature(prev) === signature(sorted) ? prev : sorted,
+        );
+        if (sum) setSummary(sum);
+        setState(prev => (prev === 'ready' ? prev : 'ready'));
+      } catch (e) {
+        if (stopped) return;
+        failures += 1;
+        if (!isBackendPendingError(e)) setPollOffline(true);
+      }
+      if (!stopped) {
+        timer = setTimeout(tick, Math.min(5000 * (failures + 1), 30000));
+      }
+    };
+    timer = setTimeout(tick, 5000);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+    // identity is a fresh object each render; poll on the real inputs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis.id, location, radius, sort, demoMode, focused]);
+
+  const selectArea = useCallback(
+    (preset: (typeof AREA_PRESETS)[number]) => {
+      setLocation(locationFromPreset(preset));
+      setAreaHint(false);
+      dispatch(setCity(preset.label)); // remembered for the next news
+    },
+    [dispatch],
+  );
 
   const post = useCallback(async () => {
     if (!location || demoMode) return;
@@ -687,6 +793,11 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
       );
       setDraft('');
       setReplyTo(null);
+      // v10: refetch the server list right after posting so comments
+      // from every other account on this news show too, not only the
+      // optimistic own comment (a stale/backing-off poll could hide
+      // them). If the refetch fails, the optimistic comment stays.
+      void load(location, radius, sort, replyTo ? undefined : created);
     } catch (e) {
       Alert.alert(
         isBackendPendingError(e) ? 'Backend update pending' : 'Could not post',
@@ -697,7 +808,7 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
     } finally {
       setPosting(false);
     }
-  }, [analysis.id, demoMode, draft, identity, location, preferredLanguage, replyTo, sort]);
+  }, [analysis.id, demoMode, draft, identity, load, location, preferredLanguage, radius, replyTo, sort]);
 
   const translate = useCallback(
     async (comment: DiscussComment) => {
@@ -736,6 +847,23 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
   const visibleComments = demoMode ? DEMO_COMMENTS : comments;
   const activityCount = summary?.commentCount ?? countComments(visibleComments);
 
+  // Tapping the "N nearby comments" chip jumps straight to the first
+  // actual comment, past the vote card and sort row in the list header.
+  const showComments = useCallback(() => {
+    if (visibleComments.length > 0) {
+      commentsListRef.current?.scrollToIndex({
+        index: 0,
+        animated: true,
+        viewPosition: 0,
+      });
+    } else {
+      commentsListRef.current?.scrollToOffset({
+        offset: commentsHeaderHeight.current,
+        animated: true,
+      });
+    }
+  }, [visibleComments.length]);
+
   return (
     <View style={styles.tabRoot}>
       <View style={styles.radiusHeader}>
@@ -743,18 +871,52 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
         <Body style={typeScale.bodyStrong}>
           {location
             ? `Within ${radius} km of ${location.areaLabel}`
-            : 'Choose your approximate area'}
+            : 'Nearby comments'}
         </Body>
         {state === 'ready' || demoMode ? (
-          <Chip label={`${activityCount} nearby comment${activityCount === 1 ? '' : 's'}`} color={c.pri} />
+          <Chip
+            label={`${activityCount} nearby comment${activityCount === 1 ? '' : 's'}`}
+            color={c.pri}
+            onPress={showComments}
+            iconNode={<ChevronDown color={c.pri} size={14} />}
+          />
         ) : null}
       </View>
 
-      <CommunityVoteCard analysis={analysis} identity={identity} />
+      {/* Area selector: always visible at the top. Tap your area and
+          comments from people near it show below. */}
+      <View
+        style={[
+          styles.areaHintWrap,
+          areaHint && !location
+            ? { borderColor: c.pri, backgroundColor: c.primarySoft }
+            : { borderColor: 'transparent' },
+        ]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipScroll}
+          contentContainerStyle={styles.chipRow}
+          accessibilityLabel="Select your area">
+          {AREA_PRESETS.map(preset => (
+            <CompactChip
+              key={preset.id}
+              label={preset.label}
+              selected={location?.areaLabel === preset.label}
+              onPress={() => selectArea(preset)}
+            />
+          ))}
+        </ScrollView>
+      </View>
 
-      <PillRow>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipScroll}
+        contentContainerStyle={styles.chipRow}
+        accessibilityLabel="Discussion radius">
         {RADIUS_OPTIONS_KM.map(option => (
-          <Pill
+          <CompactChip
             key={option}
             label={`${option} km`}
             selected={radius === option}
@@ -764,96 +926,39 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
             }}
           />
         ))}
-      </PillRow>
-      <Slider
-        label={`Discussion radius, ${radius} kilometres`}
-        value={sliderFromRadius(radius)}
-        onChange={value => setRadius(radiusFromSlider(value))}
-      />
+      </ScrollView>
 
-      {!location ? (
-        <Card style={styles.areaCard}>
-          <Body style={typeScale.bodyStrong}>Where are you, approximately?</Body>
-          <Body muted>
-            Nearby shows comments from people within your radius. Only an
-            approximate area is used — other people see "~3 km away", never
-            your exact location.
-          </Body>
-          <Btn title="Use my location" variant="secondary" onPress={() => void requestMyLocation()} />
-          {permissionNote ? <Body muted>{permissionNote}</Body> : null}
-          <PillRow>
-            {AREA_PRESETS.map(preset => (
-              <Pill
-                key={preset.id}
-                label={preset.label}
-                onPress={() => setLocation(locationFromPreset(preset))}
-              />
-            ))}
-          </PillRow>
-        </Card>
-      ) : (
+      {/* No area yet: compact vote card + one short empty line. With an
+          area, the vote card and sort row move INTO the comments list
+          header below, so the list itself gets all remaining height and
+          scrolls as one piece. Before, the big vote card + sort control
+          were fixed above a flex:1 list and squeezed it to near-zero
+          height: the count showed, but no actual comment was visible. */}
+      {!location && !demoMode ? (
         <>
-          <View style={styles.metaRow}>
-            <SegmentedControl
-              value={sort}
-              onChange={setSort}
-              options={[
-                { value: 'newest', label: 'Newest' },
-                { value: 'most_liked', label: 'Most liked' },
-              ]}
+          <CommunityVoteCard analysis={analysis} identity={identity} />
+          <View style={styles.flex}>
+            <EmptyState
+              title="Select your area"
+              message="Comments near your area will show here."
             />
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Change approximate area"
-            onPress={() => setLocation(null)}>
-            <Body muted>{`Area: ${location.areaLabel} · Change`}</Body>
-          </Pressable>
         </>
-      )}
-
-      {demoMode ? (
-        <Banner
-          tone="warning"
-          title="DEMO preview — not real people"
-          message="This is sample layout data so you can see the design. Real nearby comments appear once the Discuss backend endpoints are live."
-          actionTitle="Exit demo"
-          onAction={() => setDemoMode(false)}
-        />
-      ) : null}
-
-      {location && state === 'pending' && !demoMode ? (
-        <Card style={styles.areaCard}>
-          <EmptyState
-            title="Nearby discussion: backend update pending"
-            message="The radius comments API is designed (docs/discuss_backend_contract.md) and will be implemented in the backend next phase. No comments are shown until then — we do not fake a community."
-          />
-          <Btn
-            title="Preview DEMO layout"
-            variant="secondary"
-            onPress={() => setDemoMode(true)}
-          />
-          <Btn
-            title="Retry"
-            variant="ghost"
-            onPress={() => location && void load(location, radius, sort)}
-          />
-        </Card>
-      ) : location && state === 'error' && !demoMode ? (
-        <Banner
-          tone="error"
-          title="Could not load nearby comments"
-          message="Check that the backend is running and the backend URL in Settings is correct."
-          actionTitle="Retry"
-          onAction={() => location && void load(location, radius, sort)}
-        />
-      ) : location ? (
+      ) : (
         <FlatList
+          ref={commentsListRef}
+          testID="nearby-comments-list"
           data={visibleComments}
           keyExtractor={cm => cm.id}
           style={styles.flex}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
+          onScrollToIndexFailed={() => {
+            commentsListRef.current?.scrollToOffset({
+              offset: commentsHeaderHeight.current,
+              animated: true,
+            });
+          }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -865,18 +970,77 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
             />
           }
           ListHeaderComponent={
-            <Body muted>
-              Be respectful. Comments are community opinion, not verification —
-              the pinned verdict and evidence above remain the reference.
-            </Body>
+            <View
+              style={styles.commentsHeader}
+              onLayout={e => {
+                commentsHeaderHeight.current = e.nativeEvent.layout.height;
+              }}>
+              <CommunityVoteCard analysis={analysis} identity={identity} />
+              <View style={styles.sortRow}>
+                <Body style={typeScale.bodyStrong}>Comments</Body>
+                <View style={styles.sortChips}>
+                  <CompactChip
+                    label="Newest"
+                    selected={sort === 'newest'}
+                    onPress={() => setSort('newest')}
+                  />
+                  <CompactChip
+                    label="Most liked"
+                    selected={sort === 'most_liked'}
+                    onPress={() => setSort('most_liked')}
+                  />
+                </View>
+              </View>
+              {pollOffline && location && !demoMode ? (
+                <Body muted>Offline — retrying…</Body>
+              ) : null}
+              {demoMode ? (
+                <Banner
+                  tone="warning"
+                  title="DEMO preview — not real people"
+                  message="Demo data only."
+                  actionTitle="Exit demo"
+                  onAction={() => setDemoMode(false)}
+                />
+              ) : null}
+              {location && state === 'pending' && !demoMode ? (
+                <Card style={styles.areaCard}>
+                  <EmptyState
+                    title="Nearby discussion: backend update pending"
+                    message="Nearby comments are not available yet."
+                  />
+                  <Btn
+                    title="Preview DEMO layout"
+                    variant="secondary"
+                    onPress={() => setDemoMode(true)}
+                  />
+                  <Btn
+                    title="Retry"
+                    variant="ghost"
+                    onPress={() => location && void load(location, radius, sort)}
+                  />
+                </Card>
+              ) : null}
+              {location && state === 'error' && !demoMode ? (
+                <Banner
+                  tone="error"
+                  title="Could not load nearby comments"
+                  message="Check that the backend is running and the backend URL in Settings is correct."
+                  actionTitle="Retry"
+                  onAction={() => location && void load(location, radius, sort)}
+                />
+              ) : null}
+            </View>
           }
           ListEmptyComponent={
-            state === 'loading' ? (
+            state === 'loading' && !demoMode ? (
               <Body muted>Loading nearby comments…</Body>
+            ) : state === 'pending' || state === 'error' ? (
+              <View />
             ) : (
               <EmptyState
                 title={`No comments within ${radius} km yet`}
-                message="Be the first person nearby to discuss this news. A wider radius may show more voices."
+                message="Be the first to comment about this news."
               />
             )
           }
@@ -897,58 +1061,104 @@ function NearbyTab({ analysis }: { analysis: Analysis }) {
             />
           )}
         />
-      ) : null}
+      )}
 
-      {location ? (
-        <View style={styles.composerBlock}>
-          {replyTo ? (
-            <View style={styles.replyBanner}>
-              <CornerDownRight color={c.pri} size={16} />
-              <Body muted>{`Replying to ${replyTo.authorName}`}</Body>
-              <IconButton label="Cancel reply" variant="ghost" onPress={() => setReplyTo(null)}>
-                <X color={c.muted} size={16} />
-              </IconButton>
+      {/* Comment box: always visible. With an area selected you can
+          comment about this news; without one, one short line points
+          to the area selector at the top. */}
+      <View
+        testID="nearby-composer-bar"
+        style={[
+          styles.composerBar,
+          styles.composerBlock,
+          {
+            backgroundColor: c.surf,
+            borderTopColor: c.line,
+            paddingBottom: Math.max(insets.bottom, space(12)),
+          },
+        ]}>
+        {location ? (
+          <>
+            {replyTo ? (
+              <View style={styles.replyBanner}>
+                <CornerDownRight color={c.pri} size={16} />
+                <Body muted>{`Replying to ${replyTo.authorName}`}</Body>
+                <IconButton label="Cancel reply" variant="ghost" onPress={() => setReplyTo(null)}>
+                  <X color={c.muted} size={16} />
+                </IconButton>
+              </View>
+            ) : null}
+            <View style={styles.composerRow}>
+              <TextInput
+                accessibilityLabel={replyTo ? 'Write a reply' : 'Comment about this news'}
+                value={draft}
+                onChangeText={setDraft}
+                editable={!posting && !demoMode}
+                multiline
+                maxLength={COMMENT_MAX_CHARS}
+                placeholder={
+                  demoMode
+                    ? 'DEMO preview — posting is disabled'
+                    : replyTo
+                      ? 'Write a reply…'
+                      : 'Comment about this news…'
+                }
+                placeholderTextColor={c.muted}
+                style={[
+                  styles.composerInput,
+                  {
+                    color: c.text,
+                    borderColor: c.muted,
+                    backgroundColor: c.surfaceMuted,
+                    textAlign: isRtlText(draft) ? 'right' : 'left',
+                  },
+                ]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={replyTo ? 'Post reply' : 'Post comment'}
+                accessibilityState={{
+                  disabled: !draft.trim() || posting || demoMode,
+                }}
+                disabled={!draft.trim() || posting || demoMode}
+                onPress={() => void post()}
+                style={({ pressed }) => [
+                  styles.postButton,
+                  {
+                    backgroundColor: c.pri,
+                    opacity: !draft.trim() || posting || demoMode
+                      ? 0.45
+                      : pressed
+                        ? 0.85
+                        : 1,
+                  },
+                ]}>
+                <Send color={c.onPrimary} size={16} />
+                <Text style={{ ...typeScale.buttonSmall, color: c.onPrimary }}>
+                  Post
+                </Text>
+              </Pressable>
             </View>
-          ) : null}
-          <View style={styles.composerRow}>
-            <TextInput
-              accessibilityLabel={replyTo ? 'Write a reply' : 'Write a comment'}
-              value={draft}
-              onChangeText={setDraft}
-              editable={!posting && !demoMode}
-              multiline
-              maxLength={COMMENT_MAX_CHARS}
-              placeholder={
-                demoMode
-                  ? 'DEMO preview — posting is disabled'
-                  : replyTo
-                    ? 'Write a respectful reply…'
-                    : 'Share what you know nearby…'
-              }
-              placeholderTextColor={c.muted}
-              style={[
-                styles.composerInput,
-                {
-                  color: c.text,
-                  borderColor: c.line,
-                  backgroundColor: c.surf,
-                  textAlign: isRtlText(draft) ? 'right' : 'left',
-                },
-              ]}
-            />
-            <IconButton
-              label={replyTo ? 'Post reply' : 'Post comment'}
-              variant="primary"
-              disabled={!draft.trim() || posting || demoMode}
-              onPress={() => void post()}>
-              <Send color={c.onPrimary} size={20} />
-            </IconButton>
-          </View>
-          <Body muted>
-            {`${draft.length}/${COMMENT_MAX_CHARS} · Only your approximate area (${location.areaLabel}) is shared.`}
-          </Body>
-        </View>
-      ) : null}
+            <Body muted>{`Approximate area only: ${location.areaLabel}`}</Body>
+          </>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Select your area to comment"
+            onPress={() => setAreaHint(true)}
+            style={({ pressed }) => [
+              styles.selectAreaLine,
+              {
+                borderColor: c.muted,
+                backgroundColor: c.surfaceMuted,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}>
+            <MapPin color={c.pri} size={18} />
+            <Body style={typeScale.bodyStrong}>Select your area to comment</Body>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -980,7 +1190,24 @@ function CommunityVoteCard({
     getMyReputation(identity)
       .then(r => { if (active) setReputation(r); })
       .catch(() => undefined);
-    return () => { active = false; };
+    // Keep vote counts near-real-time while Nearby is open (5s poll).
+    const timer = setInterval(() => {
+      getCommunityVote(analysis.id, identity)
+        .then(v => {
+          if (!active) return;
+          setVote(prev =>
+            prev &&
+            prev.real === v.real &&
+            prev.fake === v.fake &&
+            prev.unsure === v.unsure &&
+            prev.myVote === v.myVote
+              ? prev
+              : v,
+          );
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => { active = false; clearInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis.id]);
 
@@ -1000,8 +1227,11 @@ function CommunityVoteCard({
   const percentages = vote ? votePercentages(vote) : null;
   const level = reputation ? reputationLevel(reputation.points) : null;
 
+  // Compact card: title + points + vote count on one row, vote buttons
+  // on the next, one short note. It must never push the actual
+  // comments off the screen again.
   return (
-    <Card animate={false} style={styles.areaCard}>
+    <Card animate={false} style={styles.voteCard}>
       <View style={styles.radiusHeader}>
         <Body style={typeScale.bodyStrong}>Community opinion</Body>
         {level ? (
@@ -1011,11 +1241,12 @@ function CommunityVoteCard({
             iconNode={<Award color={c.pri} size={13} />}
           />
         ) : null}
+        {pending ? (
+          <Body muted>Voting unavailable yet.</Body>
+        ) : vote ? (
+          <Body muted>{`${vote.total} vote${vote.total === 1 ? '' : 's'}`}</Body>
+        ) : null}
       </View>
-      <Body muted>
-        What do people nearby think? Community opinion never changes the
-        evidence verdict above — it is context, not proof.
-      </Body>
       <PillRow>
         {(['real', 'fake', 'unsure'] as const).map(choice => (
           <Pill
@@ -1029,24 +1260,11 @@ function CommunityVoteCard({
             onPress={() => void cast(choice)}
           />
         ))}
+        {reputation?.badges.map(badge => (
+          <Chip key={badge} label={badge} color={c.ok} />
+        ))}
       </PillRow>
-      {pending ? (
-        <Body muted>
-          Voting backend update pending — counts will appear here once the
-          Discuss backend is live. No votes are invented meanwhile.
-        </Body>
-      ) : vote ? (
-        <Body muted>{`${vote.total} vote${vote.total === 1 ? '' : 's'} so far`}</Body>
-      ) : (
-        <Body muted>Loading community opinion…</Body>
-      )}
-      {reputation?.badges.length ? (
-        <PillRow>
-          {reputation.badges.map(badge => (
-            <Chip key={badge} label={badge} color={c.ok} />
-          ))}
-        </PillRow>
-      ) : null}
+      <Body muted>Community opinion does not change the verdict.</Body>
     </Card>
   );
 }
@@ -1079,6 +1297,11 @@ function CommentItem({
   const { c } = useTheme();
   const [liked, setLiked] = useState(comment.likedByMe);
   const [likeCount, setLikeCount] = useState(comment.likeCount);
+  // Keep likes fresh when the 5s poll brings other users' likes.
+  useEffect(() => {
+    setLiked(comment.likedByMe);
+    setLikeCount(comment.likeCount);
+  }, [comment.likedByMe, comment.likeCount]);
   const [repliesOpen, setRepliesOpen] = useState(depth === 0);
   const distance = formatDistance(comment.distanceKm);
   const displayText = translation && !showOriginal ? translation : comment.text;
@@ -1290,8 +1513,27 @@ const styles = StyleSheet.create({
   pinnedActions: { flexDirection: 'row', alignItems: 'center' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(6), alignItems: 'center' },
   tabRoot: { flex: 1, gap: tokens.spacing.sm },
-  languageRow: { gap: space(8), paddingVertical: space(2) },
-  emptyBlock: { gap: tokens.spacing.sm, paddingVertical: tokens.spacing.md },
+  // Fixed-height chip rows: a horizontal ScrollView in a flex column must
+  // not grow, or its chips stretch into tall ovals (the v3 screenshot bug).
+  chipScroll: { flexGrow: 0, flexShrink: 0, height: 42 },
+  chipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(8),
+    paddingVertical: space(4),
+    paddingRight: space(4),
+  },
+  compactChip: {
+    height: 34,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: tokens.border.thin,
+    paddingHorizontal: space(12),
+  },
+  emptyText: { textAlign: 'center', paddingVertical: tokens.spacing.md },
   bubble: {
     maxWidth: '88%',
     borderWidth: tokens.border.thin,
@@ -1307,19 +1549,59 @@ const styles = StyleSheet.create({
   typingRow: { flexDirection: 'row', gap: space(5), paddingVertical: space(4) },
   typingDot: { width: 8, height: 8, borderRadius: 4 },
   composerBlock: { gap: space(4) },
-  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space(8) },
+  // Solid bar pinned above the Android nav/gesture area so the text box
+  // is always fully visible (it was pale and cut at the bottom edge).
+  composerBar: {
+    borderTopWidth: 1,
+    marginHorizontal: -tokens.spacing.md,
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: space(10),
+  },
+  composerRow: { flexDirection: 'row', alignItems: 'center', gap: space(8) },
   composerInput: {
     flex: 1,
-    borderWidth: tokens.border.thin,
+    borderWidth: 1.5,
     borderRadius: tokens.radius.md,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: space(10),
-    minHeight: dimension(48),
+    minHeight: dimension(52),
     maxHeight: dimension(120),
-    ...typeScale.body,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  postButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(6),
+    minHeight: dimension(52),
+    borderRadius: tokens.radius.md,
+    paddingHorizontal: space(14),
+  },
+  selectAreaLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(8),
+    minHeight: dimension(52),
+    borderWidth: 1.5,
+    borderRadius: tokens.radius.md,
+    paddingHorizontal: tokens.spacing.md,
+  },
+  areaHintWrap: {
+    borderWidth: 1.5,
+    borderRadius: tokens.radius.md,
+    paddingHorizontal: space(4),
   },
   radiusHeader: { flexDirection: 'row', alignItems: 'center', gap: space(8), flexWrap: 'wrap' },
   areaCard: { gap: tokens.spacing.sm },
+  voteCard: { gap: space(6), padding: space(10) },
+  commentsHeader: { gap: tokens.spacing.sm },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space(8),
+  },
+  sortChips: { flexDirection: 'row', alignItems: 'center', gap: space(8) },
   commentWrap: { gap: space(4) },
   replyIndent: { marginLeft: space(20) },
   commentCard: { gap: space(8) },

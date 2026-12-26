@@ -24,7 +24,6 @@ import {
   Chip,
   Divider,
   EmptyState,
-  Eyebrow,
   Field,
   IconButton,
   Row,
@@ -284,7 +283,6 @@ export default function ResultView({
             <VerdictIcon verdict={a.verdict} color={col} size={32} />
           </View>
           <View style={{ flex: 1, gap: space(6) }}>
-            <Eyebrow>Evidence verdict</Eyebrow>
             <Body style={{ ...typeScale.h1, color: col }}>
               {report?.verdictLabel ?? a.verdict}
             </Body>
@@ -301,14 +299,11 @@ export default function ResultView({
         ) : a.confidence !== null ? (
           <View style={{ alignItems: 'center', gap: space(4) }}>
             <Gauge score={a.score} color={col} label="saved legacy score" size={140} />
-            <Body muted style={typeScale.caption}>
-              Legacy record: saved confidence {a.confidence}%. This is not a backend evidence
-              score.
-            </Body>
+            <Body muted style={typeScale.caption}>Saved confidence {a.confidence}%</Body>
           </View>
         ) : (
           <Body muted style={typeScale.caption}>
-            Confidence unavailable — no score is shown rather than a guessed one.
+            Confidence unavailable.
           </Body>
         )}
 
@@ -336,9 +331,6 @@ export default function ResultView({
       {onDiscuss ? (
         <Card style={{ gap: space(10) }}>
           <Body style={typeScale.bodyStrong}>Discuss this result</Body>
-          <Body muted style={typeScale.bodySmall}>
-            Ask the assistant about this report and its evidence.
-          </Body>
           <Btn
             title="Discuss result"
             variant="secondary"
@@ -390,10 +382,7 @@ export default function ResultView({
                 <Chip key={p} label={p} color={c.bad} />
               ))}
             </Row>
-            <Body muted style={typeScale.caption}>
-              Manipulative wording patterns are a style signal only — they do not prove a claim
-              false.
-            </Body>
+            <Body muted style={typeScale.caption}>Style signal only.</Body>
           </>
         ) : null}
       </SectionCard>
@@ -401,8 +390,7 @@ export default function ResultView({
       {/* Claim breakdown */}
       {report ? (
         <SectionCard
-          title="Claims extracted"
-          subtitle="The backend breaks the input into checkable claims before searching.">
+          title="Claims extracted">
           {report.claims.length === 0 ? (
             <EmptyState
               title="No verifiable claims extracted"
@@ -449,8 +437,7 @@ export default function ResultView({
       {/* Model analysis */}
       {report ? (
         <SectionCard
-          title="Model analysis"
-          subtitle="Writing-style signal only — not the verdict. Retrieved evidence outweighs this signal.">
+          title="Model analysis">
           <ModelBlock title="Traditional model" model={report.model} />
           {report.dlModel ? (
             <>
@@ -467,7 +454,7 @@ export default function ResultView({
 
       {/* Legacy model cards (only when there is no backend report) */}
       {!report && a.modelPredictions?.length ? (
-        <SectionCard title="Traditional Machine Learning" subtitle="Saved legacy results.">
+        <SectionCard title="Traditional Machine Learning">
           {a.modelPredictions.map(m => (
             <Row key={m.name} style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <Body style={typeScale.bodySmall}>{m.name}</Body>
@@ -484,7 +471,7 @@ export default function ResultView({
         </SectionCard>
       ) : null}
       {!report && a.transformerPredictions?.length ? (
-        <SectionCard title="Transformer-Based Deep Learning" subtitle="Saved legacy results.">
+        <SectionCard title="Transformer-Based Deep Learning">
           {a.transformerPredictions.map(m => (
             <View key={m.kind} style={{ gap: space(4) }}>
               <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -532,7 +519,7 @@ export default function ResultView({
         </SectionCard>
       ) : null}
       {!report && a.binaryModelsAvailable != null ? (
-        <SectionCard title="Binary Ensemble" subtitle="Saved legacy results.">
+        <SectionCard title="Binary Ensemble">
           <Body
             style={{
               fontWeight: '700',
@@ -551,13 +538,10 @@ export default function ResultView({
             {a.binaryModelsAvailable}/5 binary models available · {a.binaryEnsembleVotes?.Real ?? 0}{' '}
             Real · {a.binaryEnsembleVotes?.Fake ?? 0} Fake
           </Body>
-          <Body muted style={typeScale.caption}>
-            LIAR is reported separately. Model agreement does not establish factual accuracy.
-          </Body>
         </SectionCard>
       ) : null}
       {!report && (a.modelMargin != null || a.modelTerms?.length) ? (
-        <SectionCard title="Model signals" subtitle="Saved legacy results.">
+        <SectionCard title="Model signals">
           {a.modelMargin != null ? (
             <Body style={typeScale.bodySmall}>
               Signed SVM margin: {a.modelMargin.toFixed(3)} (not a probability)
@@ -571,7 +555,7 @@ export default function ResultView({
         </SectionCard>
       ) : null}
       {!report && (a.agentTrace?.length || a.researchStatus) ? (
-        <SectionCard title="Research trace" subtitle="Saved legacy record.">
+        <SectionCard title="Research trace">
           {a.agentTrace?.map(step => (
             <Body key={step.agent} muted style={typeScale.bodySmall}>
               {step.agent}: {step.status}
@@ -589,8 +573,7 @@ export default function ResultView({
       {/* Demo wording signals */}
       {isDemo ? (
         <SectionCard
-          title="Illustrative wording signals (not evidence)"
-          subtitle="Demo-only pattern scan. These numbers cannot establish truth.">
+          title="Illustrative wording signals (not evidence)">
           {(Object.keys(SIGNAL_LABELS) as (keyof Weights)[])
             .filter(k => k === 'clickbait')
             .map(k => {
@@ -613,7 +596,7 @@ export default function ResultView({
       {report ? (
         <SectionCard
           title="Evidence"
-          subtitle={`${report.evidence.length} source${report.evidence.length === 1 ? '' : 's'} retrieved. Headline-only items never decide a verdict on their own.`}>
+          subtitle={`${report.evidence.length} sources retrieved`}>
           {report.evidence.length === 0 ? (
             <EmptyState
               title="No evidence retrieved"
@@ -662,7 +645,7 @@ export default function ResultView({
           ) : null}
         </SectionCard>
       ) : a.sources.length ? (
-        <SectionCard title="Retrieved sources and search leads" subtitle="Saved legacy record.">
+        <SectionCard title="Retrieved sources and search leads">
           {a.sources.map(s => (
             <Pressable
               key={s.url}
@@ -701,7 +684,7 @@ export default function ResultView({
       ) : !isDemo ? (
         <SectionCard title="Evidence">
           <Body muted style={typeScale.bodySmall}>
-            No evidence or source credibility assessment is available for this record.
+            No evidence available.
           </Body>
         </SectionCard>
       ) : null}
@@ -799,7 +782,7 @@ function ModelBlock({ title, model }: { title: string; model: ModelAnalysisUI })
       ) : (
         <Body muted style={typeScale.bodySmall}>
           {model.detail ??
-            'This model did not produce a prediction for this input. No score is shown rather than a guessed one.'}
+            'No prediction for this input.'}
         </Body>
       )}
 
@@ -845,7 +828,7 @@ function ModelBlock({ title, model }: { title: string; model: ModelAnalysisUI })
       <Body muted style={typeScale.caption}>
         {[
           model.modelName ? `Model: ${model.modelName}${model.modelVersion ? ` (${model.modelVersion})` : ''}` : null,
-          confidencePct ? `Model confidence: ${confidencePct} (style certainty, not factual certainty)` : 'Model confidence: unavailable',
+          confidencePct ? `Model confidence: ${confidencePct}` : 'Model confidence: unavailable',
           formatDurationMs(model.latencyMs) ? `Latency: ${formatDurationMs(model.latencyMs)}` : null,
         ]
           .filter(Boolean)

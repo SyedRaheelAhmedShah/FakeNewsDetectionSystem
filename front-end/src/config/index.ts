@@ -3,10 +3,11 @@
  *
  * Backend: the FastAPI service in ~/workspace/vericheck-ai (routes: /health,
  * /models, /predict, /extract-claims, /search, /news/top-headlines, /verify,
- * /verify/file, /verify/url, /extract, /extract/url, /report/{id}, /history).
- * It has NO auth endpoints and needs NO API key from the app — provider keys
- * live only in the backend .env. Never put a key in this file or anywhere in
- * the frontend.
+ * /verify/file, /verify/url, /extract, /extract/url, /report/{id}, /history,
+ * /auth/signup, /auth/login, /auth/refresh, /auth/logout, /auth/me,
+ * /auth/change-password, /auth/forgot-password, /auth/reset-password).
+ * It needs NO API key from the app — provider keys live only in the backend
+ * .env. Never put a key in this file or anywhere in the frontend.
  *
  * Base URL resolution order:
  *   1. User override saved in Settings (persisted in AsyncStorage, applied
@@ -17,17 +18,18 @@
  * http://192.168.1.20:8000, and run uvicorn with --host 0.0.0.0 --port 8000.
  * iOS simulator: http://localhost:8000. Production must be HTTPS.
  *
- * Auth: LOCAL_AUTH is true because the backend has no accounts. Login/signup/
- * OTP/password-reset operate on a clearly-labelled LOCAL profile only (see
- * services/authService.ts). USE_MOCK is kept as the legacy name for exactly
- * that local/demo auth preview (plus the local demo chat). It must NEVER gate
- * verification, history, or headlines — those always call the real backend.
+ * Auth: real server accounts. Login/signup call /auth/*, tokens are stored
+ * in the device keychain (services/authTokens.ts), and the API client sends
+ * `Authorization: Bearer …` with proactive refresh (services/api.ts).
+ * There is no OTP: the backend has none. Password reset is token-by-email
+ * (requires backend SMTP; see services/authService.ts).
  */
 import { runtimeConfig } from './runtime';
 
-export const LOCAL_AUTH = true;
-/** Legacy alias: local/demo auth preview only. Not a verification switch. */
-export const USE_MOCK = LOCAL_AUTH;
+/** @deprecated Auth is real server auth now; kept false for old imports. */
+export const LOCAL_AUTH = false;
+/** @deprecated No mock/local auth preview exists anymore. */
+export const USE_MOCK = false;
 
 export const BACKEND_URL_STORAGE_KEY = '@vericheck/backend-url/v1';
 export const FALLBACK_API_BASE_URL = 'http://10.0.2.2:8000';
@@ -134,7 +136,7 @@ async function storage() {
   // Lazy require: keeps this module importable in plain Jest/Node tests and
   // avoids touching the native module at import time.
   const mod = require('@react-native-async-storage/async-storage') as typeof import('@react-native-async-storage/async-storage');
-  return mod.default;
+  return mod.default ?? mod;
 }
 
 /**

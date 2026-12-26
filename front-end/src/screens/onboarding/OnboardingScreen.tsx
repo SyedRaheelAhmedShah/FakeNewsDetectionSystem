@@ -5,6 +5,7 @@ import { Body, Btn, H1 } from '../../components/common/ui';
 import { FileSearch, Languages, Scale, ShieldCheck } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { saveOnboarding } from '../../services/sessionStorage';
+import { enterGuest } from '../../store/slices/authSlice';
 import { useAppDispatch } from '../../store/hooks';
 import { setOnboarded } from '../../store/slices/settingsSlice';
 import { tint, useTheme } from '../../theme/index';
@@ -24,22 +25,22 @@ const ONBOARDING: readonly Slide[] = [
   {
     icon: ShieldCheck,
     title: 'Meet VeriCheck',
-    body: 'Paste a headline, article or claim. VeriCheck extracts the checkable claims and verifies them against real sources.',
+    body: 'Paste a claim. VeriCheck checks it against real sources.',
   },
   {
     icon: FileSearch,
     title: 'Evidence first',
-    body: 'The backend searches news and fact-check sources for evidence that supports or contradicts each claim, and shows you those sources.',
+    body: 'Evidence that supports or contradicts the claim, with sources.',
   },
   {
     icon: Scale,
-    title: 'Models assist, evidence decides',
-    body: 'Machine-learning models score writing style, but that is not proof. Reliable retrieved evidence outweighs the model, and weak or conflicting evidence means Unverified.',
+    title: 'Evidence decides',
+    body: 'Weak evidence means Unverified.',
   },
   {
     icon: Languages,
-    title: 'Built for Pakistan, honest about limits',
-    body: 'English and Urdu interface options, with Pakistan-focused news sources. Models can be wrong — always check important claims against the linked evidence.',
+    title: 'Built for Pakistan',
+    body: 'English and Urdu. Models can be wrong — check the evidence.',
   },
 ];
 const LAST = ONBOARDING.length - 1;
@@ -73,6 +74,7 @@ export default function OnboardingScreen() {
     try {
       await saveOnboarding();
       dispatch(setOnboarded());
+      dispatch(enterGuest());
     } catch {
       setSaving(false);
       Alert.alert('Storage error', 'Please try again.');
